@@ -1,152 +1,209 @@
-# CTGAN vs a copula baseline: quality gates for tabular synthetic data
+# CTGAN vs copulas for synthetic payments
 
-What happens when you actually enforce pre-declared fidelity gates on a popular
-"generate synthetic data in 5 minutes" recipe? This repo contains the code, data
-and the write-up of the experiment.
+**CTGAN passed 0 of 60 runs** on a three-column payment table. A strict Gaussian copula came much closer. It passed the overall amount check in 12 of 15 runs, yet missed at least one channel average in all 15.
 
-**TL;DR.** On a 4,000-row, 3-column transactional table (web 55% / app 30% / pos 15%,
-lognormal amounts with channel-dependent location), CTGAN 0.13.0 failed the
-pre-declared gates in **9/9 runs** (best KS = 0.136 vs the KS < 0.05 gate; web-cheque
-drift +62…+228%). An empirical-quantile copula for amount with a binned conditional for channel passed in 0.1 s (KS = 0.018); a textbook single-latent Gaussian copula passes KS (0.023) but fails the ±20% drift gate on web (+28%) — see "Naming correction" below.
-Seed spread of CTGAN is as large as the spread across tuned configurations — so with
-one run per config the tuning comparisons are noise. And the empirical-quantile
-copula **copies values**: 42.5% of synthetic amounts exactly match a training value
-(≈20.5% is the chance baseline from kopeck rounding).
+We tested four CTGAN configurations and six baselines in **150 runs** on fully synthetic data. To pass, a sample had to meet two thresholds set in advance. The Kolmogorov–Smirnov (KS) distance between generated and held-out amounts had to be **below 0.05**, and the average payment had to differ by **less than 20% in every channel**.
 
-## Contents
+[Results](#benchmark-results) · [Worked example](#how-a-good-overall-fit-can-hide-a-bad-channel-average) · [Reproduce](#reproduce-the-results) · [PostgreSQL demo](#postgresql-demo) · [Technical report](report.md) · [Статья на русском](article.md)
 
-| Path | What it is |
-|---|---|
-| `article.md` | Write-up (Russian) — the Habr article: https://habr.com/ (link TBD) |
-| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 10) |
-| `synth_results.png`, `seed_vs_config.png`, `ecdf_ks.png`, `value_copy.png` | Figures for the article |
-| `scripts/ctgan_synth_demo.py` | Ground-truth generator (seed 42) + baseline CTGAN sample |
-| `scripts/ctgan_synth_tuned.py` | Tuning grid: log1p, batch 500→200, pac 10→5 |
-| `scripts/ctgan_vs_copula.py` | CTGAN vs the empirical-quantile copula (binned conditional channel) under the gates |
-| `scripts/copula_strict.py` | Textbook Gaussian copula baseline — passes KS but fails the drift gate |
-| `scripts/ctgan_10rows_demo.py` | The original 10-row tutorial snippet, run as-is |
-| `scripts/holdout_check.py` | 80/20 holdout + adversarial AUC check |
-| `scripts/plot_synth_results.py`, `scripts/plot_habr_figs.py` | Figure generation |
-| `scripts/synth_transactions.csv` | The saved 4,000-row CTGAN sample (baseline, 500 epochs) |
-| `scripts/holdout_results.json` | Holdout results (regenerated rev. 6: consistent postprocessing, derived `is_big`) |
-| `scripts/audit_synth_rules.py` | Business-rule audit of the saved synthetic sample: raw vs postprocessed |
-| `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
-| `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
-| `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
-| `tests/` | Unit tests for gates, rules, runlog, SDV seeding, benchmark verification and FSL-DM generation |
-| `scripts/run_benchmark.py` | Robustness benchmark: 10 generator rows (4 CTGAN configs + 6 baselines) × 3 datasets × 5 seeds = 150 runs, fingerprint-guarded resume, failure log |
-| `scripts/finalize_benchmark.py` | Migrates results fingerprint, recomputes summary, runs the publication verification gate |
-| `scripts/benchmark_summary.md`, `scripts/benchmark_summary.json` | 150-run results: median/IQR, gate-pass rates, paired differences, verification block |
-| `scripts/benchmark_results.json` | Per-run benchmark results (150 complete cells, identical cells across methods) |
-| `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose; synthetic full-schema data generator in `fsldm/synthetic/` (`fsldm/README.md`) |
+![All 150 runs grouped by dataset and generator seed. The independent reference passes 10 of 15, fitted lognormal and empirical quantile each pass 6, and bootstrap passes 5. Neither Gaussian copula nor any CTGAN configuration passes.](docs/figures/benchmark.png)
 
-## Reproduce
+Each column pairs the same dataset and generator seed across methods. Read down a column to compare methods under the same conditions, or across a row to see how much the outcome changes with the seed.
+
+**For this schema, start with a lognormal distribution fitted separately to each channel.** It tied the empirical quantile sampler at 6 passes out of 15, with far fewer amounts matching the training set (16.9% versus 37.0%). That fit benefits from knowing how these data were generated. Other payment tables may need a different model.
+
+## Benchmark results
+
+Each row summarizes 15 runs. A pass requires **both** checks in the **same run**. All other columns show medians. Lower KS means a closer overall fit. Web drift is signed, so +32.5% means the generated average web payment was too high.
+
+| Method | Passed | KS ↓ | Web drift | Amounts seen in training | Invalid rows before repair¹ |
+|:--|--:|--:|--:|--:|--:|
+| Independent reference | 10/15 | 0.0338 | +0.45% | 16.3% | 0 |
+| **Fitted lognormal** | **6/15** | **0.0413** | **+2.9%** | **16.9%** | **0** |
+| Empirical quantile | 6/15 | 0.0475 | +11.7% | 37.0% | 0 |
+| Stratified bootstrap | 5/15 | 0.0450 | +1.6% | 100% | 0 |
+| Strict Gaussian copula | 0/15 | 0.0375 | +32.5% | 38.4% | 0 |
+| SDV Gaussian copula | 0/15 | 0.1338 | +27.5% | 12.8% | 188 |
+| CTGAN · default | 0/15 | 0.1813 | +45.2% | 11.5% | 122 |
+| CTGAN · log | 0/15 | 0.2037 | +168.0% | 13.4% | 132 |
+| CTGAN · log, batch 200 | 0/15 | 0.1663 | +101.2% | 13.6% | 127 |
+| CTGAN · log, batch 200, pac 5 | 0/15 | 0.1500 | +74.7% | 14.0% | 105 |
+
+¹ Counts are out of 800 generated rows. After applying the same [business rules](#what-row-repair-fixes) to every method, all 150 samples had zero invalid rows.
+
+[Summary with quartiles and paired differences](scripts/benchmark_summary.md) · [Summary JSON](scripts/benchmark_summary.json) · [All 150 run records](scripts/benchmark_results.json)
+
+### How a good overall fit can hide a bad channel average
+
+Take the strict Gaussian copula on dataset **42**, generator seed **7**. The left panel shows the share of transactions at or below each amount. The largest vertical gap between the curves is just **2.25 percentage points**. The right panel splits the same payments by channel. The green band marks the allowed range.
+
+![The synthetic and holdout cumulative distributions nearly overlap with KS 0.0225. Mean payments shift by +28.3% on web, −23.9% in app and −0.5% at point of sale.](docs/figures/copula-example.png)
+
+For a web sales report, the difference would be **₽122.77 per payment instead of ₽95.65**. In the app, the error goes the other way, from ₽41.58 to ₽31.62. A check on amounts alone would accept this sample.
+
+The [figure script](scripts/plot_readme.py) regenerates this sample and verifies its SHA-256 checksum against the published run before plotting it.
+
+### Why the reference fails five times
+
+The independent reference draws fresh payments using the exact probabilities and distributions that produced the source data. It gives a sense of how much variation to expect even when the generating process is known.
+
+Only about 120 of the 800 holdout transactions are point-of-sale (POS) payments. A few large purchases can move the average substantially. **Four of the five reference failures exceeded the POS drift limit.** One run failed KS alone, three failed drift alone, and one failed both.
+
+### What changes when you compare runs in pairs?
+
+- **Fitted lognormal vs empirical quantile.** The lognormal had lower KS in 12 of 15 pairs, lower worst-channel drift in 8, and fewer exact amount matches in all 15. The median paired KS difference was −0.0087.
+- **CTGAN tuning.** With log-transformed amounts and batches of 200, reducing `pac` from 10 to 5 improved KS in 11 of 15 pairs. Median KS fell on all three datasets. Even the best configuration missed the KS threshold in all 15 runs.
+- **Two Gaussian copulas.** The strict implementation passed KS 12 times. SDV's `GaussianCopulaSynthesizer` passed it zero times and had median app drift of +327.9%. Their results differ enough that the implementation matters.
+
+The five generator seeds reuse each dataset's holdout. There are only **three independent datasets**. The [cluster bootstrap intervals](scripts/benchmark_summary.md) resample those three datasets and are exploratory. More independent datasets would make the comparison stronger.
+
+## Experiment design
+
+All transactions come from [a known distribution](scripts/run_benchmark.py). No customer records are required. The table has three columns, `channel`, `amount` in RUB and `is_big`, which is 1 only when the amount exceeds ₽200.
+
+| Channel | Sampling probability | Population median amount | Expected rows in an 800-row sample |
+|:--|--:|--:|--:|
+| Web | 55% | ₽60 | 440 |
+| App | 30% | ₽25 | 240 |
+| Point of sale | 15% | ₽400 | 120 |
+
+Within each channel, the natural log of the amount has a normal distribution with standard deviation 0.9 and mean equal to the log of the channel median. Amounts are rounded to kopecks.
+
+1. **Generate** three independent tables of 4,000 payments using seeds `42, 43, 44`.
+2. **Split** each table once into 3,200 training and 800 holdout rows, preserving the channel proportions.
+3. **Sample** 800 rows per method with each of five seeds, `7, 13, 21, 42, 99`. Ten methods × three datasets × five seeds gives 150 runs.
+4. **Audit** the raw rows, apply the same repairs, then compare the repaired sample with the holdout. Measure exact amount matches against training separately.
+
+### What the checks measure
+
+| Check | Calculation | Decision |
+|:--|:--|:--|
+| Overall fit | KS distance, the largest gap between cumulative amount distributions | KS < 0.05 |
+| Channel fit | Per channel, divide the generated mean by the holdout mean and subtract 1 | Absolute change < 20% in **each** channel |
+| Channel mix | Total variation distance between channel frequencies | Reported separately |
+| Amount overlap | Fraction of generated amounts found anywhere in the training amounts | Compare with independent draws |
+| Row validity | Count rows with an invalid amount or an inconsistent flag, before and after repair | Publication requires zero after repair |
+
+The [thresholds](scripts/gates.py) are strict. For two 800-row samples, a KS gap of 40/800 equals 0.05 and fails. The [evaluator](scripts/run_benchmark.py) converts the statistic to its exact sample grid before deciding. This matters for bootstrap on dataset 44, seed 7.
+
+<details>
+<summary><strong>How the generators differ</strong></summary>
+
+| Method | How it generates a payment |
+|:--|:--|
+| Independent reference | Draw from the known source distribution without fitting. |
+| Fitted lognormal | Estimate channel frequencies and the mean and standard deviation of log amounts within each channel. |
+| Empirical quantile | Sample an amount from training quantiles, then draw a channel from the corresponding amount decile. The original article calls this method “copula.” |
+| Stratified bootstrap | Draw channel counts from the fitted mix and resample training payments within each channel, with replacement. |
+| Strict Gaussian copula | Fit a correlation between ranked amounts and a latent normal variable whose thresholds determine the channel. |
+| SDV Gaussian copula | Fit SDV 2.2.1 to the table and set the fitted model's random state for each seed. |
+| CTGAN | Train CTGAN 0.13.0 for 300 epochs on CPU. The four settings successively introduce `log1p(amount)`, a batch size of 200 and `pac=5`. The `pac` parameter controls how many rows the discriminator sees together. |
+
+The empirical quantile sampler, strict Gaussian copula and SDV model are three separate implementations. See [the benchmark code](scripts/run_benchmark.py) and [technical report](report.md) for the fitting details.
+
+</details>
+
+## What row repair fixes
+
+The original 500-epoch CTGAN demo saved **4,000 rows**. This separate experiment makes it possible to inspect the same transactions [before](scripts/synth_transactions.csv) and [after](scripts/synth_transactions_postprocessed.csv) repair.
+
+| Data row | Channel | Raw amount | Raw flag | Repaired amount | Repaired flag |
+|--:|:--|--:|--:|--:|--:|
+| 1 | web | 55.47546… | 0 | 55.48 | 0 |
+| 10 | web | 73.63132… | 1 | 73.63 | **0** |
+| 45 | web | −7.09178… | 0 | **0.01** | 0 |
+
+The [audit](scripts/audit_synth_rules.json) found 75 negative amounts and 666 inconsistent flags. Five rows had both problems, so **736 distinct rows** needed repair. Setting a minimum amount of ₽0.01, rounding to kopecks and recomputing `is_big` cleared every violation. KS stayed at **0.2095**.
+
+Precision also changes the overlap measurement. At full floating-point precision, zero amounts matched the source. After rounding, **593 of 4,000 (14.825%)** matched. Independent draws at this sample size averaged 21.0%. In the 150-run benchmark, the independent reference matched a median of 16.3% against the smaller 3,200-row training set. This check compares amounts only. An equal amount can occur by chance, and the match rate alone cannot establish memorization or privacy.
+
+## Reproduce the results
+
+Run these commands from the repository root on Linux or macOS. The benchmark uses `fcntl` for file locking. The benchmark used Python 3.12 and CPU training.
+
+### Check the published results without training
+
+The audit, finalizer and figure scripts run without CTGAN, PyTorch or SDV. Use a temporary directory to keep the committed results intact.
 
 ```bash
-python -m venv .venv && . .venv/bin/activate
-pip install -r requirements.txt
+git clone https://github.com/Xpehutta/ctgan-vs-copula.git
+cd ctgan-vs-copula
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install numpy pandas scipy scikit-learn matplotlib
 
-# experiment commands first (they persist metrics into experiment_runs.json) ...
-python scripts/ctgan_synth_demo.py      # ~5–10 min on CPU, writes synth_transactions.csv
-python scripts/ctgan_synth_tuned.py
-python scripts/ctgan_vs_copula.py
-python scripts/ctgan_10rows_demo.py
-python scripts/holdout_check.py
-python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
-python scripts/audit_synth_rules.py  # business-rule audit of synth_transactions.csv (raw vs postprocessed)
-# ... then figures and checks, so plots reflect the latest measurements
-python scripts/plot_synth_results.py
-python scripts/plot_habr_figs.py
-python -m unittest discover -s tests -v  # gates, business rules, runlog
+work=$(mktemp -d)
+cp scripts/benchmark_results.json "$work/results.json"
+python scripts/finalize_benchmark.py \
+  --results "$work/results.json" --summary "$work/summary.json"
+python scripts/audit_synth_rules.py
 ```
 
-The demo reports the CTGAN sample **before and after** the declared
-postprocessing (amount clipped to >= 0.01, `is_big` re-derived as `amount > 200`):
-the raw sample has 75 negative amounts and 666 rows with `is_big` inconsistent
-with the amount (review 2027-01-01). The holdout harness applies the same
-postprocessing to every generator, and the adversarial classifier derives
-`is_big` from the amount for both sides.
+Look for **`VERIFICATION_OK`**. The finalizer checks the planned combinations, saved gate decisions, duplicate checksums, unresolved failures, postprocessing violations and paired comparisons. It recomputes summaries from the stored measurements. It does not retrain the models.
 
-## Robustness benchmark (150 runs)
+To rebuild the figures in [docs/figures](docs/figures) and run the [tests](tests), use the same environment. The SDV seed test skips when SDV is unavailable.
 
-`scripts/run_benchmark.py` runs 10 generator rows — the CTGAN grid (4 configs)
-plus 6 baselines: empirical quantile, strict Gaussian copula, parametric
-lognormal, SDV `GaussianCopulaSynthesizer` (2.2.1, model RNG set per seed — SDV
-otherwise uses a fixed seed 73251), stratified bootstrap, independent true-law
-samples — on 3 independent 4000-row datasets (seeds 42/43/44, one stratified
-80/20 split each) × 5 seeds (7/13/21/42/99) = 150 runs. All runs share the same
-train/test cells; each generator gets the same postprocessing; raw and
-postprocessed rule violations are recorded separately. SDV runs are reproducible
-per seed (checksums checked for duplicates).
+```bash
+python scripts/plot_readme.py
+python -m unittest discover -s tests -v
+```
 
-Verification (finalizer exit 0): 150/150 complete cells, 0 unresolved failures,
-0 duplicate sample checksums, 0 postprocessing violations, paired comparisons on
-all 15 cells per row. Summary: `scripts/benchmark_summary.md`.
+### Run a fresh benchmark
 
-Headline results (median over 15 cells):
+For training, use the [pinned dependencies](requirements.txt) in a compatible Python 3.12 environment. The `+cpu` PyTorch pin requires a matching wheel for your platform. The smoke run uses one dataset, one seed and two CTGAN epochs. It writes separate `benchmark_smoke_*` files.
 
-- **CTGAN grid**: 0% gate pass for all four configs; KS 0.150–0.204, web drift
-  +45…+168%, raw rule violations 105–132 rows per sample before postprocessing.
-- **Empirical quantile**: KS 0.0475, gate 40%, but 37.0% exact amount matches
-  with train (value copying stays).
-- **Parametric lognormal**: KS 0.0413, gate 40%, 16.9% exact matches — paired KS
-  difference vs empirical quantile −0.0087 (exploratory cluster CI
-  −0.0162…−0.0062), lower KS in 12/15 paired runs, lower max |drift| in 8/15,
-  lower exact-match share in 15/15; close to the true-law baseline (16.3%). For
-  this schema the fitted per-channel lognormal is the strongest practical
-  candidate; the margin is modest and the CI is exploratory.
-- **CTGAN tuning directionally helps**: `log+bs200+pac5` vs `log+bs200` — lower
-  KS in 11/15 paired runs, lower max |drift| in 12/15, median paired KS
-  improvement 0.0213, better median KS on all 3 datasets — but still 0% gate.
-- **Strict Gaussian copula**: KS 0.0375 but web drift +32.5% → 0% gate; 38.4%
-  exact matches. **SDV Gaussian copula**: KS 0.1338, 0% gate, median app drift
-  +327.9% / pos −63.7%, 188 raw rule violations per sample.
-  **Stratified bootstrap**: 33.3% gate (5/15) but 100% exact copies.
-- **True-law samples**: 67% gate; in the 5 failures, 4 violate the POS drift
-  threshold (only 2 violate KS) — channel-level mean noise, especially POS, is
-  the main rejection source, not just the KS floor.
-- **Boundary correction**: one bootstrap run with exact KS 0.05 (40/800) passed
-  via SciPy floating point; gate normalised to the k/n grid and corrected to
-  FAIL (pass rate 6/15 → 5/15). Gate classifications are re-checked by the
-  validator (`gate_mismatches` must be empty).
+```bash
+python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
+python scripts/run_benchmark.py --smoke
+```
 
-Limitations: only 3 dataset clusters — the cluster-bootstrap CIs (27 ordered
-draws / 10 multiplicity patterns) are exploratory; no statistical-superiority
-claims. For a stronger design add independent datasets before adding seeds.
+For all 150 runs, choose a new output directory. Running with the default paths would try to resume the committed experiment.
 
-Every script seeds both NumPy and PyTorch before any CTGAN fit (CPU, `torch.manual_seed`), so runs are deterministic given the logged seeds; the report marks which numbers came from which run.
+```bash
+run=$(mktemp -d)
+echo "$run"
+python scripts/run_benchmark.py \
+  --out "$run/results.json" --summary "$run/summary.json"
+python scripts/finalize_benchmark.py \
+  --results "$run/results.json" --summary "$run/summary.json"
+```
 
-## Pre-declared gates (fixed before any run)
+To resume, reuse the same paths and settings. The runner skips successful combinations and retries missing ones. A configuration fingerprint prevents mixing incompatible runs. For a smaller comparison, add `--split-seeds 42 --seeds 7,13` to the runner and use a fresh directory.
 
-- KS(real, synth) < 0.05 (at 4000×4000 the KS noise floor is ≈0.030)
-- mean cheque drift per channel |δ| < 20%
-- value-copy share compared against the 20.5% kopeck-rounding baseline
+<details>
+<summary><strong>Original experiments, samples and article figures</strong></summary>
 
-## Caveats
+The early experiments use different sample sizes and seeds from the 150-run benchmark. For example, the original empirical quantile result of KS 0.018 compares full samples. The benchmark median of 0.0475 compares against unseen holdout rows.
 
-Single schema, 3 features, synthetic ground truth, one developer; the comparison is
-asymmetric (the copula's binned conditional is tailored to this schema; CTGAN got
-tutorial-level effort); the holdout is only 800 rows. This is **not** a verdict on
-GANs in general — at 50k+ rows with many columns and nonlinear dependencies the
-picture is expected to differ.
+| Explore | Code and artifacts |
+|:--|:--|
+| Original tutorial and baseline | [10-row tutorial](scripts/ctgan_10rows_demo.py) · [500-epoch demo](scripts/ctgan_synth_demo.py) · [Row audit](scripts/audit_synth_rules.py) |
+| Tuning and seed variation | [Tuning grid](scripts/ctgan_synth_tuned.py) · [Seed comparison](seed_vs_config.png) · [Run log](scripts/experiment_runs.json) · [Logging code](scripts/runlog.py) |
+| Two hand-built baselines | [Empirical quantile](scripts/ctgan_vs_copula.py) · [Strict Gaussian copula](scripts/copula_strict.py) |
+| Earlier holdout and classifier checks | [Script](scripts/holdout_check.py) · [Results and AUC](scripts/holdout_results.json) |
+| Article illustrations | [Overview](synth_results.png) · [Cumulative distributions](ecdf_ks.png) · [Amount overlap](value_copy.png) · [Plot scripts](scripts/plot_synth_results.py) and [additional figures](scripts/plot_habr_figs.py) |
 
-## Naming correction (after code review, 2027-01-01)
+The original training scripts can replace tracked samples and update `experiment_runs.json`. Use a separate checkout if you want to keep those artifacts unchanged.
 
-The baseline called "copula" in the article/report/figures is **not a full joint
-Gaussian copula**: amount is an inverse-transform (empirical quantile) sampler and
-channel comes from an empirical P(channel | amount-decile) pool; the MVN's two
-indicator dimensions were sampled but unused (this was already noted in report
-rev. 3, §3.2). Two things changed in the repo on 2027-01-01:
+</details>
 
-- `scripts/copula_strict.py` — a textbook Gaussian copula for the mixed pair
-  (normal scores for amount + one probit latent for channel, ρ = 0.730 by MLE):
-  KS 0.023 (pass), TV 0.007, drift app −15% / pos −16% / **web +28% → FAIL**.
-- README, report §3.3 and the article addendum now say so explicitly.
+## PostgreSQL demo
 
-So the headline "copula passes (KS 0.018)" holds only for the empirical-quantile
-sampler with the binned channel conditional (which is tailored to this schema); a
-strict Gaussian copula does not clear the drift gate on this data.
+The [FSL-DM example](fsldm/README.md) extends the payment data into 12 linked tables for parties, accounts, products, campaigns and events. Its generator uses the known source parameters. The default [generation report](fsldm/synthetic/generation_report.json) covers **60,000 events**, including 55,200 transactions.
+
+[Entity relationship diagram](fsldm/er_diagram.png) · [Schema](fsldm/sql/01_schema.sql) · [Example queries](fsldm/sql/03_queries.sql) · [CSV generator](fsldm/synthetic/generate_synthetic.py)
+
+For the small demo database with 10 events, run Docker Compose from the repository root.
+
+```bash
+cd fsldm
+docker compose up -d --build --wait
+docker compose run --rm smoke
+docker compose down
+```
+
+For the 60,000-event dataset, follow the [full loading instructions](fsldm/README.md#synthetic-data-for-the-full-schema) in a dedicated database. The schema script drops the existing `fsl` schema. The CSV loader replaces all 12 tables and validates them in one transaction.
 
 ## License
 
-(no license chosen yet)
+No license has been selected.
