@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 scripts/*.json.lock
 scripts/*.json.*.tmp
+fsldm/synthetic/data/

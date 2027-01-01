@@ -1,0 +1,100 @@
+{
+  "schema": "fsldm/synthetic-report/v1",
+  "seed": 42,
+  "parameters": {
+    "persons": 1200,
+    "organizations": 150,
+    "locations": 300,
+    "arrangements": 2500,
+    "events": 60000,
+    "generator": "parametric per-channel lognormal (benchmark winner)",
+    "channel_mix": {
+      "WEB": 0.55,
+      "APP": 0.3,
+      "POS": 0.15
+    },
+    "amount_law": "LogNormal(ln(base), sigma=0.9); base WEB=60, APP=25, POS=400 RUB; USD/80"
+  },
+  "counts": {
+    "party": 1350,
+    "organization": 150,
+    "location": 300,
+    "party_location": 1720,
+    "product": 8,
+    "product_feature": 16,
+    "channel": 6,
+    "campaign": 8,
+    "campaign_party": 300,
+    "arrangement": 2500,
+    "arrangement_party": 2852,
+    "event": 60000,
+    "transactions_rub": 53139
+  },
+  "quality_gate": {
+    "ks": 0.0093,
+    "ks_raw": 0.0093,
+    "tv_channel": 0.0018,
+    "drift": {
+      "WEB": 0.0031,
+      "APP": -0.013,
+      "POS": -0.0085
+    },
+    "gate_pass": true,
+    "ks_max": 0.05,
+    "drift_max": 0.2,
+    "reference": "independent true-law sample, same size",
+    "exact_match_vs_reference": 0.7643,
+    "exact_match_baseline_independent": 0.7641,
+    "exact_match_note": "exact-match share is vs an independent true-law sample; compare with exact_match_baseline_independent, not zero"
+  },
+  "files": {
+    "arrangement.csv": {
+      "rows": 2500,
+      "sha256": "35fed9ceeeb4430dee2d7866c9c2c718ba9c4d61fb18ed37144abee911897432"
+    },
+    "arrangement_party.csv": {
+      "rows": 2852,
+      "sha256": "dad0c9c67b1a3c225d926a45a5a7418a6cb9f66c616bad96a948ff6a49537b97"
+    },
+    "campaign.csv": {
+      "rows": 8,
+      "sha256": "8d46e77f475952d0e5843db0614c88ad7a85c47bac07fb99eac113389ea16c27"
+    },
+    "campaign_party.csv": {
+      "rows": 300,
+      "sha256": "d65324efc27479b23becb664918c9e0d28ffaefe1fb90b0a32928f82c66e0dae"
+    },
+    "channel.csv": {
+      "rows": 6,
+      "sha256": "d83df49f13a86af41cca30b1a812615b2544ce9f18dab1b002ba08f638c32db1"
+    },
+    "event.csv": {
+      "rows": 60000,
+      "sha256": "0ab604064c9dc3b052da14771cf4637169676a2762262c5a6bd80d4f3ef13148"
+    },
+    "location.csv": {
+      "rows": 300,
+      "sha256": "49d4cbdc067f2fbe2478368001bc7e3245434ca1b218cf6e5a2559d217a991c0"
+    },
+    "organization.csv": {
+      "rows": 150,
+      "sha256": "f6e60f0dca1a9ee89821577e7aff5da44f5f7cc608be98581abe2f747badfb40"
+    },
+    "party.csv": {
+      "rows": 1350,
+      "sha256": "05f397ff81c32fac37275c6da6c8db799953761daaa97b7335a2f3368bb9e962"
+    },
+    "party_location.csv": {
+      "rows": 1720,
+      "sha256": "32790ffbacf6bda1ecdbd8b23a0b4887276d32453d04b6a4af625bf9a7821ef5"
+    },
+    "product.csv": {
+      "rows": 8,
+      "sha256": "3408d7acbc98110184eaad3472d5e71abddf314fb1a2796b102395748b41a4a2"
+    },
+    "product_feature.csv": {
+      "rows": 16,
+      "sha256": "7bb5c883dc7bee31a12f63cc6156bcb8968be12de1db32faffb8f460d04d2a8e"
+    }
+  }
+}

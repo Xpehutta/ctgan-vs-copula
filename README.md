@@ -38,7 +38,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/finalize_benchmark.py` | Migrates results fingerprint, recomputes summary, runs the publication verification gate |
 | `scripts/benchmark_summary.md`, `scripts/benchmark_summary.json` | 150-run results: median/IQR, gate-pass rates, paired differences, verification block |
 | `scripts/benchmark_results.json` | Per-run benchmark results (150 complete cells, identical cells across methods) |
-| `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
+| `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose; synthetic full-schema data generator in `fsldm/synthetic/` (`fsldm/README.md`) |
 
 ## Reproduce
 
