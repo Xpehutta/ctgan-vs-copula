@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""generate_synthetic.py — synthetic FSL-DM data using the benchmark's chosen generator.
+"""generate_synthetic.py — synthetic FSL-DM data from a known lognormal law.
 
 Data model: the PostgreSQL schema `fsl` (12 tables, see ../sql/01_schema.sql).
-Generation mechanism: the fitted per-channel lognormal baseline that won the
-150-run robustness benchmark (scripts/benchmark_summary.md):
+Generation uses the benchmark's fixed data-generating parameters, with no fitting.
   channel mix  WEB 55%, APP 30%, POS 15%
   amount|c     LogNormal(ln(base_c), 0.9), base WEB=60, APP=25, POS=400 RUB
   postprocessing: round to kopecks, clip >= 0.01
@@ -24,7 +23,6 @@ import csv
 import datetime as dt
 import hashlib
 import json
-import math
 import os
 
 import numpy as np
@@ -34,7 +32,6 @@ import numpy as np
 # ---------------------------------------------------------------------------
 KS_MAX = 0.05
 DRIFT_MAX = 0.20
-BIG_THRESHOLD = 200.0
 MIN_AMOUNT = 0.01
 SIGMA = 0.9
 TXN_CHANNELS = (("WEB", 0.55, 60.0), ("APP", 0.30, 25.0), ("POS", 0.15, 400.0))
@@ -109,7 +106,7 @@ def daterange(rng, start, end):
     return start + dt.timedelta(days=int(rng.integers(0, days + 1)))
 
 
-def tsstr(rng, start, end):
+def tsstr(rng, start: dt.datetime, end: dt.datetime):
     seconds = int((end - start).total_seconds())
     return (start + dt.timedelta(seconds=int(rng.integers(0, seconds + 1)))).strftime("%Y-%m-%d %H:%M:%S+00")
 
@@ -147,14 +144,19 @@ def tv_distance(a, b):
 
 
 def sample_true_law(n, rng):
-    codes = rng.choice(["WEB", "APP", "POS"], n, p=[0.55, 0.30, 0.15])
-    bases = np.where(codes == "WEB", 60.0, np.where(codes == "APP", 25.0, 400.0))
-    amounts = np.round(rng.lognormal(np.log(bases), SIGMA), 2)
+    codes, probs, bases = zip(*TXN_CHANNELS)
+    indices = rng.choice(len(codes), n, p=probs)
+    amounts = np.round(rng.lognormal(np.log(np.asarray(bases)[indices]), SIGMA), 2)
     amounts = np.clip(amounts, MIN_AMOUNT, None)
-    return codes, amounts
+    return np.asarray(codes)[indices], amounts
 
 
 def generate(args):
+    for key in ("persons", "locations", "arrangements", "events"):
+        if getattr(args, key) < 1:
+            raise ValueError(f"--{key} must be positive")
+    if args.orgs < 0 or args.seed < 0:
+        raise ValueError("--orgs and --seed must be nonnegative")
     rng = np.random.default_rng(args.seed)
     out = args.out
     os.makedirs(out, exist_ok=True)
@@ -165,12 +167,10 @@ def generate(args):
 
     # ---------------- locations ----------------------------------------------
     location_rows = []
-    loc_meta = []
     for i in range(args.locations):
         city, region, country, postal_prefix, lat, lon = CITIES[int(rng.integers(0, len(CITIES)))]
         street = STREETS[int(rng.integers(0, len(STREETS)))]
         house = int(rng.integers(1, 120))
-        loc_meta.append((city, lat, lon))
         location_rows.append((
             country, region, city, f"Ulitsa {street} {house}",
             f"{postal_prefix}{int(rng.integers(0, 999)):03d}",
@@ -182,14 +182,12 @@ def generate(args):
               location_rows)
 
     # ---------------- parties: persons then organizations ---------------------
-    person_rows = []
-    party_type = []
+    party_rows = []
     for _ in range(args.persons):
         first = FIRST_NAMES[int(rng.integers(0, len(FIRST_NAMES)))]
         last = LAST_NAMES[int(rng.integers(0, len(LAST_NAMES)))]
         birth = daterange(rng, dt.date(1950, 1, 1), dt.date(2004, 12, 31))
-        person_rows.append(("PERSON", f"{first} {last}", dstr(birth)))
-        party_type.append("PERSON")
+        party_rows.append(("PERSON", f"{first} {last}", dstr(birth)))
 
     org_rows = []
     org_party_ids = []
@@ -199,7 +197,7 @@ def generate(args):
         name = f"{ORG_BASES[j % len(ORG_BASES)]}-{j + 1} {form}"
         party_id = n_persons + j + 1  # parties inserted: persons first, then orgs
         org_party_ids.append(party_id)
-        party_type.append("ORGANIZATION")
+        party_rows.append(("ORGANIZATION", name, ""))
         parent = None
         if j >= 3 and rng.random() < 0.15:
             parent = int(org_party_ids[int(rng.integers(0, j))])
@@ -207,12 +205,6 @@ def generate(args):
             party_id, form, INDUSTRIES[int(rng.integers(0, len(INDUSTRIES)))],
             f"OGRN{1027700000000 + j + 1}", "" if parent is None else parent,
         ))
-    party_rows = person_rows + [("ORGANIZATION", f"{ORG_BASES[j % len(ORG_BASES)]}-{j + 1}", "")
-                                for j in range(args.orgs)]
-    # keep display_name in party consistent with organization names generated above
-    for j in range(args.orgs):
-        party_rows[n_persons + j] = ("ORGANIZATION", org_rows[j][1].replace(" ", "-", 1) if False else
-                                     f"{ORG_BASES[j % len(ORG_BASES)]}-{j + 1} {org_rows[j][1]}", "")
     write_csv(os.path.join(out, "party.csv"), ["party_type", "display_name", "birth_date"], party_rows)
     write_csv(os.path.join(out, "organization.csv"),
               ["party_id", "legal_form", "industry_code", "registration_no", "parent_party_id"],
@@ -256,37 +248,39 @@ def generate(args):
         ch_code = campaign_channels[i % len(campaign_channels)]
         start = daterange(rng, dt.date(2026, 1, 1), dt.date(2026, 9, 30))
         end = start + dt.timedelta(days=int(rng.integers(30, 90)))
-        campaign_windows.append((start, end))
+        end = min(end, dt.date(2026, 12, 31))
+        campaign_windows.append((
+            dt.datetime.combine(start, dt.time.min, tzinfo=dt.timezone.utc),
+            dt.datetime.combine(end, dt.time(23, 59, 59), tzinfo=dt.timezone.utc),
+        ))
         campaign_rows.append((f"CAMP_2026_{i + 1:02d}", f"Synthetic campaign {i + 1}",
-                              CHANNEL_ID[ch_code], dstr(start), dstr(min(end, dt.date(2026, 12, 31)))))
+                              CHANNEL_ID[ch_code], dstr(start), dstr(end)))
     write_csv(os.path.join(out, "campaign.csv"),
               ["campaign_code", "campaign_name", "channel_id", "start_date", "end_date"], campaign_rows)
 
-    members = set()
     member_rows = []
-    target = max(50, args.persons // 4)
-    while len(members) < target:
-        cid = int(rng.integers(1, 9))
-        pid = int(rng.integers(1, n_persons + 1))
-        if (cid, pid) in members:
-            continue
-        members.add((cid, pid))
-        start, end = campaign_windows[cid - 1]
+    capacity = len(campaign_windows) * n_persons
+    target = min(capacity, max(50, n_persons // 4))
+    for index in rng.choice(capacity, size=target, replace=False):
+        campaign, person = divmod(int(index), n_persons)
+        start, end = campaign_windows[campaign]
         response = rng.choice(["OPENED", "CLICK", "IGNORED"], p=[0.15, 0.25, 0.60]).item()
-        member_rows.append((cid, pid, response, tsstr(rng, start, end)))
+        member_rows.append((campaign + 1, person + 1, response, tsstr(rng, start, end)))
     write_csv(os.path.join(out, "campaign_party.csv"),
               ["campaign_id", "party_id", "response_code", "responded_at"], member_rows)
 
     # ---------------- arrangements + roles ------------------------------------
     arrangement_rows = []
     arrangement_party_rows = []
-    owner_pool = []
     active_arrangements = []  # (arrangement_id, currency, [owner party ids])
     for aid in range(1, args.arrangements + 1):
         pidx = int(rng.choice(len(PRODUCTS), p=PRODUCT_WEIGHTS))
         product_id = pidx + 1
         currency = PRODUCTS[pidx][3]
         status = rng.choice(["OPEN", "CLOSED", "BLOCKED", "PENDING"], p=[0.82, 0.10, 0.05, 0.03]).item()
+        # A tiny dataset still needs an arrangement eligible for transactions.
+        if aid == args.arrangements and not active_arrangements and status not in ("OPEN", "BLOCKED"):
+            status = "OPEN"
         opened = daterange(rng, dt.date(2019, 1, 1), dt.date(2025, 12, 31))
         closed = None
         if status == "CLOSED":
@@ -294,7 +288,7 @@ def generate(args):
         arrangement_no = f"40817{aid:015d}"
         arrangement_rows.append((arrangement_no, product_id, currency, status, dstr(opened), dstr(closed)))
 
-        primary_is_org = rng.random() < 0.12
+        primary_is_org = args.orgs > 0 and rng.random() < 0.12
         owners = []
         if primary_is_org:
             owners = [int(org_party_ids[int(rng.integers(0, len(org_party_ids)))])]
@@ -316,7 +310,6 @@ def generate(args):
             g = int(rng.integers(1, n_persons + 1))
             if g not in owners:
                 arrangement_party_rows.append((aid, g, "GUARANTOR", "", dstr(opened), dstr(valid_to)))
-        owner_pool.append(owners)
         if status in ("OPEN", "BLOCKED"):
             active_arrangements.append((aid, currency, owners))
     write_csv(os.path.join(out, "arrangement.csv"),
@@ -337,11 +330,7 @@ def generate(args):
     event_rows = []
     txn_amounts = []
     txn_channels = []
-    base_map = {code: base for code, _, base in TXN_CHANNELS}
-    txn_codes = rng.choice(["WEB", "APP", "POS"], n_tx, p=[0.55, 0.30, 0.15])
-    txn_bases = np.where(txn_codes == "WEB", 60.0, np.where(txn_codes == "APP", 25.0, 400.0))
-    txn_amts = np.round(rng.lognormal(np.log(txn_bases), SIGMA), 2)
-    txn_amts = np.clip(txn_amts, MIN_AMOUNT, None)
+    txn_codes, txn_amts = sample_true_law(n_tx, rng)
     picks = rng.integers(0, len(active_ids), n_tx)
     for i in range(n_tx):
         aid = int(active_ids[picks[i]])
@@ -385,22 +374,23 @@ def generate(args):
     ref_rng = np.random.default_rng(args.seed + 1000)
     ref_codes, ref_amounts = sample_true_law(len(txn_amounts), ref_rng)
     syn_amounts = np.asarray(txn_amounts)
-    syn_codes = np.asarray(txn_channels)
-    ks_raw = ks_stat(syn_amounts, ref_amounts)
+    syn_codes = np.asarray(txn_channels, dtype=str)
     n = len(syn_amounts)
-    ks_norm = round(ks_raw * n) / n if n == len(ref_amounts) and n else ks_raw
+    ks_raw = float(ks_stat(syn_amounts, ref_amounts)) if n else None
+    ks_norm = round(ks_raw * n) / n if n else None
     drift = {}
-    for c in ("WEB", "APP", "POS"):
-        ms = syn_amounts[syn_codes == c].mean()
-        mr = ref_amounts[ref_codes == c].mean()
-        drift[c] = float(ms / mr - 1) if len(syn_amounts[syn_codes == c]) else float("nan")
-    gate = bool(ks_norm < KS_MAX and all(abs(v) < DRIFT_MAX for v in drift.values()))
-    exact = float(np.isin(syn_amounts, ref_amounts).mean())
+    for c, _, _ in TXN_CHANNELS:
+        sample = syn_amounts[syn_codes == c]
+        reference = ref_amounts[ref_codes == c]
+        drift[c] = float(sample.mean() / reference.mean() - 1) if sample.size and reference.size else None
+    gate = (ks_norm is not None and ks_norm < KS_MAX
+            and all(v is not None and abs(v) < DRIFT_MAX for v in drift.values()))
+    exact = float(np.isin(syn_amounts, ref_amounts).mean()) if n else None
     # baseline: two independent true-law samples of this size (large n + cent rounding
     # makes coincidence common; 0.76 here is the baseline, not copying)
     ref2_rng = np.random.default_rng(args.seed + 2000)
     _, ref2_amounts = sample_true_law(n, ref2_rng)
-    exact_baseline = float(np.isin(ref_amounts, ref2_amounts).mean())
+    exact_baseline = float(np.isin(ref_amounts, ref2_amounts).mean()) if n else None
     files = {}
     for name in sorted(os.listdir(out)):
         if name.endswith(".csv"):
@@ -415,8 +405,8 @@ def generate(args):
         "parameters": {
             "persons": args.persons, "organizations": args.orgs, "locations": args.locations,
             "arrangements": args.arrangements, "events": args.events,
-            "generator": "parametric per-channel lognormal (benchmark winner)",
-            "channel_mix": {"WEB": 0.55, "APP": 0.30, "POS": 0.15},
+            "generator": "known-law per-channel lognormal (fixed parameters)",
+            "channel_mix": {code: prob for code, prob, _ in TXN_CHANNELS},
             "amount_law": "LogNormal(ln(base), sigma=0.9); base WEB=60, APP=25, POS=400 RUB; USD/80",
         },
         "counts": {
@@ -428,21 +418,21 @@ def generate(args):
             "event": len(event_rows), "transactions_rub": len(txn_amounts),
         },
         "quality_gate": {
-            "ks": round(float(ks_norm), 5), "ks_raw": round(float(ks_raw), 5),
-            "tv_channel": round(tv_distance(syn_codes.tolist(), ref_codes.tolist()), 4),
-            "drift": {k: round(v, 4) for k, v in drift.items()},
+            "ks": ks_norm, "ks_raw": ks_raw,
+            "tv_channel": tv_distance(syn_codes, ref_codes) if n else None,
+            "drift": drift,
             "gate_pass": gate,
             "ks_max": KS_MAX, "drift_max": DRIFT_MAX,
-            "reference": "independent true-law sample, same size",
-            "exact_match_vs_reference": round(exact, 4),
-            "exact_match_baseline_independent": round(exact_baseline, 4),
+            "reference": "independent draw from the same fixed law, matched to RUB transaction count",
+            "exact_match_vs_reference": exact,
+            "exact_match_baseline_independent": exact_baseline,
             "exact_match_note": ("exact-match share is vs an independent true-law sample; "
                                  "compare with exact_match_baseline_independent, not zero"),
         },
         "files": files,
     }
     with open(os.path.join(out, "..", "generation_report.json"), "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+        json.dump(report, f, ensure_ascii=False, indent=2, allow_nan=False)
         f.write("\n")
     return report
 
@@ -457,7 +447,10 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default="data")
     args = ap.parse_args()
-    rep = generate(args)
+    try:
+        rep = generate(args)
+    except ValueError as exc:
+        ap.error(str(exc))
     print(json.dumps(rep["quality_gate"], indent=2))
     print("counts:", json.dumps(rep["counts"]))
     print("report saved:", os.path.abspath(os.path.join(args.out, "..", "generation_report.json")))

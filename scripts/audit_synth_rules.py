@@ -90,7 +90,7 @@ def metrics(real, syn):
         mr = real.loc[real["channel"] == c, "amount"].mean()
         sub = syn.loc[syn["channel"] == c, "amount"]
         drifts[c] = float(sub.mean() / mr - 1) if len(sub) else float("nan")
-    return {"ks": round(ks, 4), "drift": {k: round(v, 4) for k, v in drifts.items()},
+    return {"ks": ks, "drift": drifts,
             "gate_pass": passes_gates(ks, drifts)}
 
 

@@ -2,10 +2,12 @@
 -- Run from fsldm/synthetic:  psql -d fsldm_synth -v ON_ERROR_STOP=1 -f load_synthetic.sql
 \set ON_ERROR_STOP on
 
+-- Keep the previous dataset and its identity sequences intact on any failure.
+BEGIN;
 TRUNCATE fsl.event, fsl.arrangement_party, fsl.arrangement, fsl.campaign_party, fsl.campaign,
          fsl.channel, fsl.product_feature, fsl.product, fsl.party_location, fsl.location,
          fsl.organization, fsl.party
-RESTART IDENTITY CASCADE;
+RESTART IDENTITY;
 
 -- Order matters: identities are generated in file order from 1; children reference those ids.
 \copy fsl.channel (channel_code, channel_name) FROM 'data/channel.csv' WITH (FORMAT csv, HEADER true)
@@ -20,6 +22,9 @@ RESTART IDENTITY CASCADE;
 \copy fsl.arrangement (arrangement_no, product_id, currency, status, opened_on, closed_on) FROM 'data/arrangement.csv' WITH (FORMAT csv, HEADER true)
 \copy fsl.arrangement_party (arrangement_id, party_id, party_role, share_pct, valid_from, valid_to) FROM 'data/arrangement_party.csv' WITH (FORMAT csv, HEADER true)
 \copy fsl.event (event_type, event_ts, arrangement_id, party_id, channel_id, amount, currency, direction, description) FROM 'data/event.csv' WITH (FORMAT csv, HEADER true)
+
+\ir validate_synthetic.sql
+COMMIT;
 
 -- Quick summary
 SELECT (SELECT count(*) FROM fsl.party) AS parties,

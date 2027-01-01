@@ -33,7 +33,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
 | `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
 | `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
-| `tests/` | Unit tests for gates, rules, runlog, SDV seeding and benchmark verification (30 tests) |
+| `tests/` | Unit tests for gates, rules, runlog, SDV seeding, benchmark verification and FSL-DM generation |
 | `scripts/run_benchmark.py` | Robustness benchmark: 10 generator rows (4 CTGAN configs + 6 baselines) × 3 datasets × 5 seeds = 150 runs, fingerprint-guarded resume, failure log |
 | `scripts/finalize_benchmark.py` | Migrates results fingerprint, recomputes summary, runs the publication verification gate |
 | `scripts/benchmark_summary.md`, `scripts/benchmark_summary.json` | 150-run results: median/IQR, gate-pass rates, paired differences, verification block |

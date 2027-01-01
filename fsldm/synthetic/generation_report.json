@@ -7,7 +7,7 @@
     "locations": 300,
     "arrangements": 2500,
     "events": 60000,
-    "generator": "parametric per-channel lognormal (benchmark winner)",
+    "generator": "known-law per-channel lognormal (fixed parameters)",
     "channel_mix": {
       "WEB": 0.55,
       "APP": 0.3,
@@ -26,35 +26,35 @@
     "campaign": 8,
     "campaign_party": 300,
     "arrangement": 2500,
-    "arrangement_party": 2852,
+    "arrangement_party": 2853,
     "event": 60000,
-    "transactions_rub": 53139
+    "transactions_rub": 53146
   },
   "quality_gate": {
-    "ks": 0.0093,
-    "ks_raw": 0.0093,
-    "tv_channel": 0.0018,
+    "ks": 0.009520942309863395,
+    "ks_raw": 0.00952094230986339,
+    "tv_channel": 0.0018816091521469125,
     "drift": {
-      "WEB": 0.0031,
-      "APP": -0.013,
-      "POS": -0.0085
+      "WEB": -0.0003576894916428319,
+      "APP": 0.00553518296772193,
+      "POS": -0.03183874614130788
     },
     "gate_pass": true,
     "ks_max": 0.05,
     "drift_max": 0.2,
-    "reference": "independent true-law sample, same size",
-    "exact_match_vs_reference": 0.7643,
-    "exact_match_baseline_independent": 0.7641,
+    "reference": "independent draw from the same fixed law, matched to RUB transaction count",
+    "exact_match_vs_reference": 0.7644413502427276,
+    "exact_match_baseline_independent": 0.7607533963045197,
     "exact_match_note": "exact-match share is vs an independent true-law sample; compare with exact_match_baseline_independent, not zero"
   },
   "files": {
     "arrangement.csv": {
       "rows": 2500,
-      "sha256": "35fed9ceeeb4430dee2d7866c9c2c718ba9c4d61fb18ed37144abee911897432"
+      "sha256": "004ea126955cb4bae5f285aed6b6787da7b3b0b75efdabf07f286907c114d553"
     },
     "arrangement_party.csv": {
-      "rows": 2852,
-      "sha256": "dad0c9c67b1a3c225d926a45a5a7418a6cb9f66c616bad96a948ff6a49537b97"
+      "rows": 2853,
+      "sha256": "72390e35021f8785ae8d671fcf1b56eb0c2d39dd29baac4b68a379b047a7876c"
     },
     "campaign.csv": {
       "rows": 8,
@@ -62,7 +62,7 @@
     },
     "campaign_party.csv": {
       "rows": 300,
-      "sha256": "d65324efc27479b23becb664918c9e0d28ffaefe1fb90b0a32928f82c66e0dae"
+      "sha256": "b3eacd2c4e2b59d55b35962f1c60fe107a416f66b2ea91a2731e9c4d38c363e4"
     },
     "channel.csv": {
       "rows": 6,
@@ -70,7 +70,7 @@
     },
     "event.csv": {
       "rows": 60000,
-      "sha256": "0ab604064c9dc3b052da14771cf4637169676a2762262c5a6bd80d4f3ef13148"
+      "sha256": "4869150e11b2495de0e5e5011ca28ccde88b7c4a82f1e539217e9235a694b452"
     },
     "location.csv": {
       "rows": 300,

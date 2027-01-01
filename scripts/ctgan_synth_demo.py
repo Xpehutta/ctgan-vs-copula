@@ -79,8 +79,8 @@ def gate_metrics(real, syn, tag):
     print(f"[{tag}] KS={ks:.3f} (gate {KS_MAX}) TV_chan={tv_ch:.3f} TV_is_big={tv_big:.3f} | " +
           " ".join(f"{c} {d:+.1%}" for c, d in drifts.items()) +
           f" | drift gate ±{DRIFT_MAX:.0%} | {'PASS' if ok else 'fail'}")
-    return {"ks": round(ks, 4), "tv_chan": round(tv_ch, 4), "tv_is_big": round(tv_big, 4),
-            "drift": {k: round(v, 3) for k, v in drifts.items()}, "gate_pass": ok}
+    return {"ks": ks, "tv_chan": tv_ch, "tv_is_big": tv_big,
+            "drift": drifts, "gate_pass": ok}
 
 
 def corr_report(d, tag):

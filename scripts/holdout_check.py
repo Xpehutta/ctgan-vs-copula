@@ -66,9 +66,9 @@ def evaluate(syn, test, train, tag):
         drifts[c] = float(sub.mean() / mr - 1) if len(sub) else float("nan")
     out = dict(
         tag=tag,
-        ks=round(ks, 4),
+        ks=ks,
         tv=round(tvc, 4),
-        drift={k: round(v, 3) for k, v in drifts.items()},
+        drift=drifts,
         gate_pass=passes_gates(ks, drifts),
         rule_violations=violations(syn),
         exact_vs_train=round(float(np.isin(syn["amount"].values, train["amount"].values).mean()), 4),

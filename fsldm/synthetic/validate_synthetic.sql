@@ -1,4 +1,4 @@
--- Invariant checks for synthetic FSL-DM data (run after load_synthetic.sql)
+-- The loader includes these checks before committing. Also safe to run separately.
 \set ON_ERROR_STOP on
 \pset pager off
 
@@ -22,10 +22,11 @@ BEGIN
     IF n > 0 THEN RAISE EXCEPTION 'CONTACT rows carry transaction fields: %', n; END IF;
 
     SELECT count(*) INTO n FROM (
-        SELECT arrangement_id
-        FROM fsl.arrangement_party
-        GROUP BY arrangement_id
-        HAVING coalesce(sum(share_pct) FILTER (WHERE party_role = 'OWNER'), 0) <> 100
+        SELECT a.arrangement_id
+        FROM fsl.arrangement a
+        LEFT JOIN fsl.arrangement_party ap USING (arrangement_id)
+        GROUP BY a.arrangement_id
+        HAVING coalesce(sum(ap.share_pct) FILTER (WHERE ap.party_role = 'OWNER'), 0) <> 100
     ) bad;
     IF n > 0 THEN RAISE EXCEPTION 'arrangements with OWNER share sum != 100: %', n; END IF;
 
@@ -50,8 +51,9 @@ BEGIN
 
     SELECT count(*) INTO n
     FROM fsl.campaign_party cp JOIN fsl.campaign c ON c.campaign_id = cp.campaign_id
-    WHERE cp.responded_at::date < c.start_date;
-    IF n > 0 THEN RAISE EXCEPTION 'campaign responses before campaign start: %', n; END IF;
+    WHERE (cp.responded_at AT TIME ZONE 'UTC')::date < c.start_date
+       OR (cp.responded_at AT TIME ZONE 'UTC')::date > c.end_date;
+    IF n > 0 THEN RAISE EXCEPTION 'campaign responses outside campaign dates: %', n; END IF;
 
     SELECT count(*) INTO n FROM fsl.party p
     WHERE p.party_type = 'PERSON'

@@ -69,10 +69,10 @@ def record_run(name, metrics, *, method=None, seed=None, config=None,
         entry.update(config)
     if seed is not None:
         entry["seed"] = seed
-    entry["ks"] = round(float(metrics["ks"]), 5)
+    entry["ks"] = float(metrics["ks"])
     tv = metrics.get("tv_chan")
-    entry["tv_chan"] = None if tv is None else round(float(tv), 4)
-    entry["drift"] = {k: round(float(v), 4) for k, v in metrics["drift"].items()}
+    entry["tv_chan"] = None if tv is None else float(tv)
+    entry["drift"] = {k: float(v) for k, v in metrics["drift"].items()}
     entry["gate_pass"] = bool(metrics.get("gate_pass", False))
     if sample_path:
         entry["sample"] = os.path.relpath(sample_path, HERE)

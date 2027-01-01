@@ -9,6 +9,8 @@ import sys
 import tempfile
 import unittest
 
+import pandas as pd
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
 import run_benchmark as rb  # noqa: E402
@@ -306,6 +308,26 @@ class TestPublicationVerification(unittest.TestCase):
         s = self._summary()
         self.assertIn("drift.web", s["verification"]["invalid_runs"][0]["problems"])
         self.assertFalse(rb.publishable(s))
+
+    def test_gate_inputs_survive_evaluation_and_storage(self):
+        self._populate(skip=("empirical_quantile",))
+        test = pd.DataFrame({
+            "amount": [250.0] + [10.0] * 42,
+            "channel": ["web"] + ["pos", "app"] * 21,
+            "is_big": [1] + [0] * 42,
+        })
+        syn = test.copy()
+        syn.loc[0, "amount"] = 299.99  # drift 0.19996 rounds to the strict cutoff
+        metrics = rb.evaluate(syn, test, test)
+        self.assertTrue(metrics["gate_pass"])
+        record_run("empirical_quantile|split101|seed1", metrics, method="empirical_quantile",
+                   seed=1, config={"config_name": "empirical_quantile", "split_seed": 101},
+                   sample_sha256=rb.frame_sha256(syn), extra=EXTRA, path=self.path)
+        with open(self.path, encoding="utf-8") as f:
+            row = json.load(f)["runs"][-1]
+        self.assertEqual(row["ks"], 1 / 43)
+        self.assertEqual(row["drift"]["web"], 299.99 / 250 - 1)
+        self.assertTrue(rb.publishable(self._summary()))
 
     def test_gate_mismatch_blocks_publication(self):
         self._populate()

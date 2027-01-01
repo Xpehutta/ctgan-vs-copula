@@ -465,12 +465,13 @@ def evaluate(syn, test, train):
         drift[c] = float(sub.mean() / mr - 1) if len(sub) else float("nan")
     gate_ok = all(np.isfinite(list(drift.values()))) and passes_gates(ks, drift)
     return {
-        "ks": round(ks, 4),
-        "tv_chan": round(tvc, 4),
-        "drift": {k: round(v, 4) for k, v in drift.items()},
+        # Verification must see the exact inputs used for the strict gates.
+        "ks": ks,
+        "tv_chan": tvc,
+        "drift": drift,
         "gate_pass": bool(gate_ok),
-        "exact_vs_train": round(float(np.isin(syn["amount"].to_numpy(), train["amount"].to_numpy()).mean()), 4),
-        "exact_vs_test": round(float(np.isin(syn["amount"].to_numpy(), test["amount"].to_numpy()).mean()), 4),
+        "exact_vs_train": float(np.isin(syn["amount"].to_numpy(), train["amount"].to_numpy()).mean()),
+        "exact_vs_test": float(np.isin(syn["amount"].to_numpy(), test["amount"].to_numpy()).mean()),
         "rule_violations_raw": int(raw_violations),
         "rule_violations_post": int(post_violations),
     }

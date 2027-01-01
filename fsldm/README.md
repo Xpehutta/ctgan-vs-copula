@@ -22,25 +22,30 @@ and compose stack.
 | `sql/04_smoke_test.sql` | SQL assertions (counts, share sum, rejected bad row) |
 | `er_diagram.png` | ER diagram of the implemented subset |
 | `Makefile` | `up`, `psql`, `test`, `down`, `reset` shortcuts |
-| `synthetic/generate_synthetic.py` | Synthetic data for the full FSL-DM schema using the benchmark's chosen generator (per-channel lognormal; WEB 55% / APP 30% / POS 15%) |
-| `synthetic/load_synthetic.sql` | Truncate + `\copy` loader for the generated CSVs (identity ids assigned in file order) |
+| `synthetic/generate_synthetic.py` | Full-schema data with fixed per-channel lognormal parameters |
+| `synthetic/load_synthetic.sql` | Replaces and validates the data in one transaction (identities assigned in file order) |
 | `synthetic/validate_synthetic.sql` | Invariant checks (transaction fields, OWNER share sums, validity periods, campaign dates, …) |
 | `synthetic/generation_report.json` | Counts, quality-gate metrics vs independent true-law sample, per-file SHA256 |
 
-## Quick start
-
 ## Synthetic data for the full schema
 
-The generator uses the winning mechanism from the 150-run benchmark
-(`scripts/benchmark_summary.md`): channel mix WEB 55% / APP 30% / POS 15%,
-amount | channel ~ LogNormal(ln(base), 0.9) with base WEB=60, APP=25, POS=400 RUB,
-rounded to kopecks and clipped at 0.01; USD arrangements use the same law / 80.
-All names/addresses are templated fakes; the output is deterministic for a seed.
-PYTHONPATH is not needed — only NumPy and the standard library.
+The generator uses the benchmark's known data-generating law. Channel probabilities
+are fixed at WEB 55%, APP 30% and POS 15%. Amounts follow
+`LogNormal(ln(base), 0.9)` with bases of 60, 25 and 400 RUB respectively.
+They are rounded to kopecks and clipped at 0.01. USD amounts are scaled by 1/80.
+The benchmark's fitted lognormal estimates its parameters from training data.
+This fixture uses no training data. Its quality gate checks RUB transactions
+against an independent draw from the same fixed distribution.
+
+The generator requires only NumPy and the Python standard library. Names and
+addresses are fictional. Use positive counts for persons, locations, arrangements
+and events. Zero organizations are supported. Campaign responses are capped at
+eight per person, one per campaign. Small samples with missing channel data
+report unavailable metrics as `null` and fail the quality gate.
 
 ```bash
 cd fsldm/synthetic
-~/opt/ctgan-venv/bin/python generate_synthetic.py \
+python3 generate_synthetic.py \
     --persons 1200 --orgs 150 --locations 300 --arrangements 2500 --events 60000 \
     --seed 42 --out data
 
@@ -48,22 +53,29 @@ cd fsldm/synthetic
 createdb fsldm_synth
 psql -d fsldm_synth -v ON_ERROR_STOP=1 -f ../sql/01_schema.sql
 psql -d fsldm_synth -v ON_ERROR_STOP=1 -f load_synthetic.sql
-psql -d fsldm_synth -v ON_ERROR_STOP=1 -f validate_synthetic.sql
 ```
 
-Verified load (seed 42, defaults): 1,350 parties (1,200 persons + 150 organizations),
-300 locations, 1,720 party-location roles, 8 products, 16 features, 6 channels,
-8 campaigns, 300 campaign responses, 2,500 arrangements, 2,852 arrangement-party
-roles, 60,000 events (55,200 transactions; 53,139 RUB transactions). Database size
-26 MB. Quality gate vs an independent true-law sample of the same size: KS 0.0093,
-TV(channel) 0.0018, drift WEB +0.3% / APP −1.3% / POS −0.85% → PASS. Exact-match
-share 76.4% vs 76.4% for two independent samples of this size (cent rounding at
-n=53k) — no excess copying. Invariants: 0 invalid transactions, OWNER shares sum
-to 100% for every arrangement, no validity-period or campaign-date violations;
-`v_party_360` debit total equals the raw debit-event total (6,315,785.16 RUB).
+To reload an existing synthetic database, run only the loader after generation.
+**The schema script drops the entire `fsl` schema.** The loader replaces all
+12 tables and runs `validate_synthetic.sql` before committing. A failed import
+or validation rolls back the replacement, including identity sequences.
+
+With seed 42 and the defaults, PostgreSQL 18.7 loaded 1,350 parties, 300 locations,
+1,720 party-location roles, 8 products, 16 features, 6 channels, 8 campaigns,
+300 responses, 2,500 arrangements, 2,853 arrangement-party roles and 60,000
+events. Of 55,200 transactions, 53,146 were in RUB. The RUB sample passed with
+KS 0.00952, channel TV 0.00188 and mean drifts of WEB −0.04%, APP +0.55% and
+POS −3.18%. Rounded amounts matched the reference in 76.44% of cases, compared
+with 76.08% for two independent draws. All ownership shares summed to 100% per
+arrangement. The `v_party_360` debit total and raw debit events both yielded
+6,357,054.46 RUB.
 
 The generated `data/` CSVs are gitignored and reproducible from the seed; the
 report with counts, metrics and SHA256 checksums is committed.
+
+## Quick start with Docker Compose
+
+From the repository root, run the following commands for the small demo dataset.
 
 ```bash
 cd fsldm
