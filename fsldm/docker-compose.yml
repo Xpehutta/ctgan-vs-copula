@@ -1,0 +1,50 @@
+name: fsldm
+
+services:
+  db:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fsldm-postgres:18
+    container_name: fsldm-postgres
+    environment:
+      POSTGRES_DB: fsldm
+      POSTGRES_USER: fsldm
+      POSTGRES_PASSWORD: ${FSLDM_PASSWORD:-fsldm}
+    ports:
+      - "${FSLDM_PORT:-5433}:5432"
+    volumes:
+      # postgres:18 keeps PGDATA under /var/lib/postgresql/<major>/docker
+      - fsldm_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fsldm -d fsldm"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+  # one-shot verification: runs the SQL assertions against the running db
+  smoke:
+    image: fsldm-postgres:18
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${FSLDM_PASSWORD:-fsldm}
+    entrypoint: ["psql"]
+    command:
+      - "-h"
+      - "db"
+      - "-U"
+      - "fsldm"
+      - "-d"
+      - "fsldm"
+      - "-v"
+      - "ON_ERROR_STOP=1"
+      - "-f"
+      - "/docker-entrypoint-initdb.d/04_smoke_test.sql"
+    profiles: ["test"]
+
+volumes:
+  fsldm_pgdata:

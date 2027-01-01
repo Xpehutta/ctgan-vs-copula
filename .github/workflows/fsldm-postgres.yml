@@ -1,0 +1,34 @@
+name: fsldm-postgres
+
+on:
+  push:
+    paths:
+      - 'fsldm/**'
+      - '.github/workflows/fsldm-postgres.yml'
+  pull_request:
+    paths:
+      - 'fsldm/**'
+
+jobs:
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start PostgreSQL with the FSL-DM schema
+        working-directory: fsldm
+        run: docker compose up -d --build --wait
+
+      - name: Run SQL smoke test
+        working-directory: fsldm
+        run: docker compose run --rm smoke
+
+      - name: Show database logs on failure
+        if: failure()
+        working-directory: fsldm
+        run: docker compose logs db
+
+      - name: Tear down
+        if: always()
+        working-directory: fsldm
+        run: docker compose down -v

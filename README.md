@@ -29,6 +29,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/plot_synth_results.py`, `scripts/plot_habr_figs.py` | Figure generation |
 | `scripts/synth_transactions.csv` | The saved 4,000-row CTGAN sample (baseline, 500 epochs) |
 | `scripts/holdout_results.json` | Holdout results |
+| `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
 
 ## Reproduce
 
