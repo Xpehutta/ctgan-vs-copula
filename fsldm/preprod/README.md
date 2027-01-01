@@ -4,6 +4,13 @@ A local PostgreSQL 18 database for testing analytics across customers, employers
 products, accounts, transfers and monthly balances. The default snapshot covers
 January through December 2026 in UTC. All data is simulated.
 
+## Install on another server
+
+Start with the [Linux installation guide](LINUX.md). It covers transferring the
+kit, installing dependencies, deploying with [Docker](DOCKER.md) or
+[native PostgreSQL](POSTGRESQL.md), and checking the resulting balances.
+The commands below assume the Docker deployment.
+
 ## Connect
 
 | Setting | Value |

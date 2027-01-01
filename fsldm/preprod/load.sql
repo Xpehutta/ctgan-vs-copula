@@ -53,15 +53,24 @@ INSERT INTO fsl.dataset(manifest) VALUES (:'metadata'::jsonb);
 CREATE INDEX ix_event_ts ON fsl.event(event_ts);
 CREATE INDEX ix_customer_employer ON fsl.customer(employer_id);
 \ir reporting.sql
-ANALYZE;
+-- The native database owner can update statistics for its own tables.
+ANALYZE fsl.party, fsl.organization, fsl.location, fsl.party_location,
+        fsl.product, fsl.product_feature, fsl.channel, fsl.campaign,
+        fsl.campaign_party, fsl.arrangement, fsl.arrangement_party, fsl.event,
+        fsl.customer, fsl.opening, fsl.transfer, fsl.dataset;
 \ir validate.sql
 
--- The local reporting login has SELECT access to this snapshot only.
-\set reader_password `cat /run/secrets/reader`
-CREATE ROLE analytics LOGIN PASSWORD :'reader_password';
-\unset reader_password
+-- Native installs provision both roles as an administrator before loading.
+-- Calling psql as the database owner then requires no role-creation privileges.
+\if :{?reader_precreated}
+    \echo Using the pre-created analytics role.
+\else
+    \set reader_password `cat /run/secrets/reader`
+    CREATE ROLE analytics LOGIN PASSWORD :'reader_password';
+    \unset reader_password
+    ALTER ROLE analytics SET search_path = fsl, public;
+    ALTER ROLE analytics SET default_transaction_read_only = on;
+\endif
 GRANT CONNECT ON DATABASE payments_preprod TO analytics;
 GRANT USAGE ON SCHEMA fsl TO analytics;
 GRANT SELECT ON ALL TABLES IN SCHEMA fsl TO analytics;
-ALTER ROLE analytics SET search_path = fsl, public;
-ALTER ROLE analytics SET default_transaction_read_only = on;
