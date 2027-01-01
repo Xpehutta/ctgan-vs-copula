@@ -29,9 +29,12 @@ import argparse
 import datetime
 import fcntl
 import hashlib
+import importlib.metadata
 import json
 import os
+import platform
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -66,16 +69,50 @@ class IncompatibleResultsError(RuntimeError):
 
 
 # ---------------------------------------------------------------- configuration
+def _pkg_version(name):
+    try:
+        return importlib.metadata.version(name)
+    except Exception:
+        return None
+
+
+def dependency_versions():
+    return {
+        "python": platform.python_version(),
+        "numpy": _pkg_version("numpy"),
+        "pandas": _pkg_version("pandas"),
+        "scipy": _pkg_version("scipy"),
+        "scikit-learn": _pkg_version("scikit-learn"),
+        "ctgan": _pkg_version("ctgan"),
+        "torch": _pkg_version("torch"),
+        "sdv": _pkg_version("sdv"),
+    }
+
+
+DATA_MODEL = {
+    "amount": "lognormal",
+    "sigma_log": 0.9,
+    "base_by_channel": {"web": 60.0, "app": 25.0, "pos": 400.0},
+    "is_big_rule": "amount > BIG_THRESHOLD",
+}
+
+
 def experiment_config(split_seeds, seeds, epochs_override=None):
     configs = {k: dict(v) for k, v in CTGAN_CONFIGS.items()}
     if epochs_override is not None:
         for v in configs.values():
             v["epochs"] = int(epochs_override)
     return {
+        "fingerprint_version": 2,
         "dataset_version": DATASET_VERSION,
         "design": ("3 independent 4000-row datasets (dataset seeds in split_seeds), each with one "
                    "stratified 80/20 split (random_state = dataset seed); shared across methods; "
                    "method seeds in seeds"),
+        "fast_methods": list(FAST_METHODS),
+        "n_rows": N,
+        "p_chan": [float(x) for x in P_CHAN],
+        "data_model": DATA_MODEL,
+        "dependencies": dependency_versions(),
         "configs": configs,
         "split_seeds": list(split_seeds),
         "seeds": list(seeds),
@@ -123,6 +160,59 @@ def ensure_results_file(path, cfg, fp):
             return data
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def migrate_results_file(path):
+    """Upgrade a results file from fingerprint v1 (pre-review-9) to the enriched v2.
+
+    Metrics are untouched; the stored config gains fast_methods, dataset parameters
+    and dependency versions. Refuses files whose stored fingerprint does not match
+    their own config (tampered or foreign results).
+    """
+    with open(path + ".lock", "a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            cfg = data.get("experiment_config") or {}
+            stored = data.get("experiment_fingerprint")
+            if stored == experiment_fingerprint(cfg) and cfg.get("fingerprint_version") == 2:
+                return data, False
+            legacy_fp = hashlib.sha256(
+                json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if stored != legacy_fp:
+                raise IncompatibleResultsError(
+                    f"{path}: stored fingerprint does not match its stored config; cannot migrate")
+            upgraded = dict(cfg)
+            upgraded.setdefault("fingerprint_version", 2)
+            upgraded.setdefault("fast_methods", list(FAST_METHODS))
+            upgraded.setdefault("n_rows", N)
+            upgraded.setdefault("p_chan", [float(x) for x in P_CHAN])
+            upgraded.setdefault("data_model", DATA_MODEL)
+            upgraded.setdefault("dependencies", dependency_versions())
+            upgraded.setdefault("design", experiment_config(
+                cfg.get("split_seeds", SPLIT_SEEDS), cfg.get("seeds", SEEDS))["design"])
+            data["experiment_config"] = upgraded
+            data["experiment_fingerprint"] = experiment_fingerprint(upgraded)
+            data.setdefault("failures", [])
+            _write_atomic(path, data)
+            return data, True
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def classify_error(exc, stage, method=None):
+    """Classify a benchmark failure: dependency / training / evaluation / serialization."""
+    if isinstance(exc, (ImportError, ModuleNotFoundError)):
+        return "dependency"
+    if (method == "sdv_gaussian_copula" and isinstance(exc, RuntimeError)
+            and "sdv" in str(exc).lower()):
+        return "dependency"
+    if stage == "evaluation":
+        return "evaluation"
+    if stage == "sample_serialization":
+        return "serialization"
+    return "training"
 
 
 def record_failure(path, name, error, *, method=None, seed=None, config=None,
@@ -397,6 +487,11 @@ def summarize(results_path):
     def row_key(r):
         return r.get("config_name") or r.get("method", "?")
 
+    # review 2027-01-01: a successful retry must not keep counting as an unresolved failure
+    success_names = {r.get("name") for r in runs}
+    failures_unresolved = [f for f in failures if f.get("name") not in success_names]
+    failures_historical = [f for f in failures if f.get("name") in success_names]
+
     keys = []
     for r in runs:
         k = row_key(r)
@@ -410,17 +505,25 @@ def summarize(results_path):
     summary = {
         "n_runs": len(runs),
         "n_failures": len(failures),
+        "n_failures_unresolved": len(failures_unresolved),
+        "n_failures_historical": len(failures_historical),
         "experiment_fingerprint": data.get("experiment_fingerprint"),
         "design": cfg.get("design"),
         "thresholds": {"KS_MAX": KS_MAX, "DRIFT_MAX": DRIFT_MAX},
+        "ci_note": ("Cluster bootstrap resamples the datasets only. With 3 independent datasets "
+                    "there are 27 ordered bootstrap draws and 10 multiplicity patterns, so these "
+                    "intervals are exploratory: do not claim statistical superiority from them; "
+                    "prefer adding independent datasets over adding method seeds."),
         "rows": {},
         "duplicate_sample_checksums": [],
         "paired_differences": [],
+        "paired_reference": None,
     }
     by_row = {}
     for k in keys:
         rs = [r for r in runs if row_key(r) == k]
-        fs = [f for f in failures if (f.get("config_name") or f.get("method", "?")) == k]
+        fs_unres = [f for f in failures_unresolved if (f.get("config_name") or f.get("method", "?")) == k]
+        fs_hist = [f for f in failures_historical if (f.get("config_name") or f.get("method", "?")) == k]
         by_row[k] = rs
         splits_present = sorted({r["split_seed"] for r in rs})
         per_split = {}
@@ -430,11 +533,13 @@ def summarize(results_path):
                 per_split[str(s)] = round(float(np.median(sub)), 4)
         ks_by_split = {s: [r["ks"] for r in rs if r.get("split_seed") == s] for s in splits_present}
         summary["rows"][k] = {
-            "method": (rs[0].get("method") if rs else fs[0].get("method") if fs else None),
+            "method": (rs[0].get("method") if rs else fs_unres[0].get("method") if fs_unres
+                       else fs_hist[0].get("method") if fs_hist else None),
             "config": k,
             "planned": planned_per_row,
             "runs": len(rs),
-            "failures": len(fs),
+            "failures": len(fs_unres),
+            "failures_historical": len(fs_hist),
             "completion_rate": round(len(rs) / planned_per_row, 3) if planned_per_row else None,
             "ks": med_iqr([r["ks"] for r in rs]) if rs else None,
             "ks_ci95_cluster": cluster_bootstrap_ci(ks_by_split) if rs else None,
@@ -442,6 +547,7 @@ def summarize(results_path):
             "max_abs_drift": med_iqr([max(abs(r["drift"][c]) for c in CHANNELS) for r in rs]) if rs else None,
             "gate_pass_rate": round(float(np.mean([r["gate_pass"] for r in rs])), 3) if rs else None,
             "raw_rule_violations": med_iqr([r.get("rule_violations_raw", 0) for r in rs]) if rs else None,
+            "post_rule_violations": med_iqr([r.get("rule_violations_post", 0) for r in rs]) if rs else None,
             "exact_vs_train": med_iqr([r.get("exact_vs_train", 0.0) for r in rs]) if rs else None,
             "ks_median_by_split": per_split,
         }
@@ -450,7 +556,7 @@ def summarize(results_path):
         for r in rs:
             sha = r.get("sample_sha256")
             if sha:
-                seen.setdefault((r.get("split_seed")), {}).setdefault(sha, 0)
+                seen.setdefault(r.get("split_seed"), {}).setdefault(sha, 0)
                 seen[r.get("split_seed")][sha] += 1
         for s, m in seen.items():
             dups = [h for h, n in m.items() if n > 1]
@@ -462,6 +568,7 @@ def summarize(results_path):
     # paired differences on identical (dataset, seed) cells, each row vs a reference
     present_rows = [k for k in keys if by_row[k]]
     reference = "empirical_quantile" if "empirical_quantile" in present_rows else (present_rows[0] if present_rows else None)
+    summary["paired_reference"] = reference
     if reference:
         ref = {(r.get("split_seed"), r.get("seed")): r for r in by_row[reference]}
         for other in present_rows:
@@ -487,7 +594,30 @@ def summarize(results_path):
                 "median_max_abs_drift_diff": round(float(np.median(all_dmax)), 4),
                 "max_abs_drift_diff_ci95_cluster": cluster_bootstrap_ci(dmax),
             })
+
+    expected_paired = planned_per_row
+    cells = {(row_key(r), r.get("split_seed"), r.get("seed")) for r in runs}
+    summary["verification"] = {
+        "unique_cells": len(cells) == len(runs),
+        "cells_recorded": len(cells),
+        "planned_per_row": planned_per_row,
+        "all_rows_complete": (all(v["runs"] == planned_per_row for v in summary["rows"].values())
+                              if planned_per_row else None),
+        "post_violations_total": int(sum(r.get("rule_violations_post", 0) for r in runs)),
+        "raw_violation_runs": int(sum(1 for r in runs if r.get("rule_violations_raw", 0) > 0)),
+        "unresolved_failures": len(failures_unresolved),
+        "historical_failures": len(failures_historical),
+        "duplicate_checksum_groups": len(summary["duplicate_sample_checksums"]),
+        "paired_cells": {p["row"]: p["cells"] for p in summary["paired_differences"]},
+        "paired_all_complete": (all(p["cells"] == expected_paired
+                                    for p in summary["paired_differences"]) if expected_paired else None),
+    }
     return summary
+
+
+def summary_md_path(sum_path):
+    """Markdown path for a summary JSON path without clobbering non-.json names."""
+    return str(Path(sum_path).with_suffix(".md"))
 
 
 def summary_markdown(summary):
@@ -503,12 +633,16 @@ def summary_markdown(summary):
             f"| {k} | {r['runs']}/{r['planned']} | {ks['median']:.4f} [{ks['q1']:.4f}-{ks['q3']:.4f}] | "
             f"[{ci[0]:.4f}-{ci[1]:.4f}] | {wd['median']:+.3f} | {r['gate_pass_rate']:.0%} | "
             f"{r['raw_rule_violations']['median']:.1f} | {ex['median']:.3f} |")
+    if summary.get("ci_note"):
+        lines.append("")
+        lines.append("Note: " + summary["ci_note"])
     if summary["duplicate_sample_checksums"]:
         lines.append("")
         lines.append("WARNING: duplicate sample checksums across seeds: " +
                      json.dumps(summary["duplicate_sample_checksums"]))
+    ref = summary.get("paired_reference") or "reference"
     lines.append("")
-    lines.append("Paired differences (median over identical dataset x seed cells), vs empirical_quantile:")
+    lines.append(f"Paired differences (median over identical dataset x seed cells), vs {ref}:")
     lines.append("")
     lines.append("| row | cells | median KS diff | KS diff 95% CI | median abs-max-drift diff |")
     lines.append("|---|---|---|---|---|")
@@ -517,6 +651,10 @@ def summary_markdown(summary):
         ci_s = f"[{ci[0]:+.4f}-{ci[1]:+.4f}]" if ci else "-"
         lines.append(f"| {p['row']} | {p['cells']} | {p['median_ks_diff']:+.4f} | {ci_s} | "
                      f"{p['median_max_abs_drift_diff']:+.3f} |")
+    v = summary.get("verification")
+    if v:
+        lines.append("")
+        lines.append("Verification: " + json.dumps(v, sort_keys=True))
     return "\n".join(lines) + "\n"
 
 
@@ -572,6 +710,9 @@ def main():
         train, test = split_dataset(split_seed)
         n = len(test)
         t0 = time.time()
+        # generation, evaluation and sample serialization are all protected (review 2027-01-01):
+        # a malformed sample must be recorded as a failed attempt, not kill the whole benchmark.
+        stage = "generation"
         try:
             if method == "empirical_quantile":
                 syn = emp_quantile(train, n, seed)
@@ -587,13 +728,12 @@ def main():
                 syn = true_law(n, split_seed, seed)
             else:
                 syn = ctgan_generate(train, n, seed, cfg_dict)
+            stage = "evaluation"
+            metrics = evaluate(syn, test, train)
+            stage = "sample_serialization"
+            sample_sha = frame_sha256(syn)
         except Exception as exc:  # persist every failure; never silently shrink a row
-            if isinstance(exc, (ImportError, ModuleNotFoundError)) or (
-                    method == "sdv_gaussian_copula" and "sdv" in str(exc).lower()
-                    and isinstance(exc, RuntimeError)):
-                error_type = "dependency"
-            else:
-                error_type = "training"
+            error_type = classify_error(exc, stage, method)
             record_failure(out, run_name, f"{type(exc).__name__}: {exc}",
                            method=method, seed=seed,
                            config={"config_name": cfg_name or method, "split_seed": split_seed},
@@ -601,14 +741,14 @@ def main():
             print(f"FAIL [{error_type}] {cfg_name or method} split={split_seed} seed={seed}: "
                   f"{type(exc).__name__}: {exc}", flush=True)
             continue
-        metrics = evaluate(syn, test, train)
         duration = time.time() - t0
+        # Persistence is intentionally outside the try: a storage failure must stop the run loudly.
         record_run(
             run_name, metrics, method=method, seed=seed,
             config={"config_name": cfg_name or method, "split_seed": split_seed,
                     "n_train": len(train), "n_test": len(test),
                     "duration_s": round(duration, 1)},
-            sample_sha256=frame_sha256(syn),
+            sample_sha256=sample_sha,
             extra={"exact_vs_train": metrics["exact_vs_train"],
                    "exact_vs_test": metrics["exact_vs_test"],
                    "rule_violations_raw": metrics["rule_violations_raw"],
@@ -625,7 +765,7 @@ def main():
     summary["planned_runs"] = total
     _write_atomic(sum_path, summary)
     md = summary_markdown(summary)
-    md_path = sum_path.replace(".json", ".md")
+    md_path = summary_md_path(sum_path)
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md)
     print("\n" + md, flush=True)
