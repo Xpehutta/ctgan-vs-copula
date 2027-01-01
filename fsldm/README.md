@@ -45,7 +45,7 @@ report unavailable metrics as `null` and fail the quality gate.
 
 ```bash
 cd fsldm/synthetic
-python3 generate_synthetic.py \
+~/opt/ctgan-venv/bin/python generate_synthetic.py \
     --persons 1200 --orgs 150 --locations 300 --arrangements 2500 --events 60000 \
     --seed 42 --out data
 
