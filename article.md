@@ -444,6 +444,13 @@ SKIP_CTGAN=1 ~/opt/ctgan-venv/bin/python docs/examples/ctgan_vs_copula.py
 ~/opt/ctgan-venv/bin/python docs/examples/plot_habr_figs.py
 ```
 
+## Поправка после код-ревью (01.01.2027)
+
+- В `requirements.txt` не хватало `scikit-learn` (`holdout_check.py` импортирует его) — добавлен.
+- «Копула» в этой статье — это не совместная гауссова копула: сумма — эмпирический квантильный transform, канал — эмпирическая выборка P(channel | дециль суммы). Два измерения MVN (индикаторы web/app) сэмплировались, но в канал не попадали (это отмечено в отчёте rev. 3, §3.2, но не в названии статьи).
+- Строгая гауссова копула для пары (amount, channel) — нормальные счёты для суммы + один probit-латент для канала (порядок app < web < pos), ρ = 0.730 по MLE; `scripts/copula_strict.py`: KS 0.023 (проходит), TV 0.007, но дрейф веб-чека **+28% → гейт ±20% не проходит**.
+- Итог: вывод «копула проходит (KS 0.018)» верен только для empirical-quantile сэмплера с бинированным условным каналом (подогнан под схему). Строгая гауссова копула гейт не проходит.
+
 ## Литература
 
 1. Kolmogorov A. N. Sulla determinazione empirica di una legge di distribuzione // Giornale dell'Istituto Italiano degli Attuari. 1933. Vol. 4. P. 83–91.

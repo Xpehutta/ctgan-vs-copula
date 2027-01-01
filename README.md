@@ -1,4 +1,4 @@
-# CTGAN vs Gaussian copula: quality gates for tabular synthetic data
+# CTGAN vs a copula baseline: quality gates for tabular synthetic data
 
 What happens when you actually enforce pre-declared fidelity gates on a popular
 "generate synthetic data in 5 minutes" recipe? This repo contains the code, data
@@ -7,7 +7,7 @@ and the write-up of the experiment.
 **TL;DR.** On a 4,000-row, 3-column transactional table (web 55% / app 30% / pos 15%,
 lognormal amounts with channel-dependent location), CTGAN 0.13.0 failed the
 pre-declared gates in **9/9 runs** (best KS = 0.136 vs the KS < 0.05 gate; web-cheque
-drift +62…+228%). A hand-rolled Gaussian copula passed in 0.1 s (KS = 0.018).
+drift +62…+228%). An empirical-quantile copula for amount with a binned conditional for channel passed in 0.1 s (KS = 0.018); a textbook single-latent Gaussian copula passes KS (0.023) but fails the ±20% drift gate on web (+28%) — see "Naming correction" below.
 Seed spread of CTGAN is as large as the spread across tuned configurations — so with
 one run per config the tuning comparisons are noise. And the empirical-quantile
 copula **copies values**: 42.5% of synthetic amounts exactly match a training value
@@ -22,7 +22,8 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `synth_results.png`, `seed_vs_config.png`, `ecdf_ks.png`, `value_copy.png` | Figures for the article |
 | `scripts/ctgan_synth_demo.py` | Ground-truth generator (seed 42) + baseline CTGAN sample |
 | `scripts/ctgan_synth_tuned.py` | Tuning grid: log1p, batch 500→200, pac 10→5 |
-| `scripts/ctgan_vs_copula.py` | CTGAN vs Gaussian copula under the gates |
+| `scripts/ctgan_vs_copula.py` | CTGAN vs the empirical-quantile copula (binned conditional channel) under the gates |
+| `scripts/copula_strict.py` | Textbook Gaussian copula baseline — passes KS but fails the drift gate |
 | `scripts/ctgan_10rows_demo.py` | The original 10-row tutorial snippet, run as-is |
 | `scripts/holdout_check.py` | 80/20 holdout + adversarial AUC check |
 | `scripts/plot_synth_results.py`, `scripts/plot_habr_figs.py` | Figure generation |
@@ -42,6 +43,7 @@ python scripts/ctgan_10rows_demo.py
 python scripts/holdout_check.py
 python scripts/plot_synth_results.py
 python scripts/plot_habr_figs.py
+python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
 ```
 
 Everything is deterministic given the logged seeds; the report marks which numbers
@@ -60,6 +62,23 @@ asymmetric (the copula's binned conditional is tailored to this schema; CTGAN go
 tutorial-level effort); the holdout is only 800 rows. This is **not** a verdict on
 GANs in general — at 50k+ rows with many columns and nonlinear dependencies the
 picture is expected to differ.
+
+## Naming correction (after code review, 2027-01-01)
+
+The baseline called "copula" in the article/report/figures is **not a full joint
+Gaussian copula**: amount is an inverse-transform (empirical quantile) sampler and
+channel comes from an empirical P(channel | amount-decile) pool; the MVN's two
+indicator dimensions were sampled but unused (this was already noted in report
+rev. 3, §3.2). Two things changed in the repo on 2027-01-01:
+
+- `scripts/copula_strict.py` — a textbook Gaussian copula for the mixed pair
+  (normal scores for amount + one probit latent for channel, ρ = 0.730 by MLE):
+  KS 0.023 (pass), TV 0.007, drift app −15% / pos −16% / **web +28% → FAIL**.
+- README, report §3.3 and the article addendum now say so explicitly.
+
+So the headline "copula passes (KS 0.018)" holds only for the empirical-quantile
+sampler with the binned channel conditional (which is tailored to this schema); a
+strict Gaussian copula does not clear the drift gate on this data.
 
 ## License
 

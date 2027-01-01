@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """holdout_check.py — 80/20 holdout: copula, parametric-marginal baseline, CTGAN (3 seeds).
 
+Note (review 2027-01-01): copula_sample() is an empirical-quantile transform for
+amount + an empirical P(channel | amount-decile) pool for channel — not a joint
+Gaussian copula (see scripts/copula_strict.py for a strict Gaussian copula).
+
 Данные: 4000 синтетических транзакций (seed 42). Split train=3200 / test=800 (stratify=channel).
 Все генераторы обучаются на train; fidelity (KS, TV, drift) меряется против test.
 value-copy меряется против train (меморизация) и против test;

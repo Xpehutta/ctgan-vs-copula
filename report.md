@@ -67,7 +67,18 @@ Host friendbox, Python 3.12 venv (`~/opt/ctgan-venv`) built with `uv` (system pi
 
 | Method | Time | KS | TV(chan) | app | pos | web | Gate |
 |---|---|---|---|---|---|---|---|
-| Gaussian copula | **0.1 s** | **0.018** | 0.007 | +1% | −11% | +11% | **PASS** |
+| Empirical-quantile copula (amount) + binned channel conditional | **0.1 s** | **0.018** | 0.007 | +1% | −11% | +11% | **PASS** |
+| Textbook Gaussian copula (probit latent, ρ=0.730 by MLE) | — | 0.023 | 0.007 | −15% | −16% | +28% | **fail** (web drift) |
+
+The first row is the baseline the article calls "copula": empirical quantile
+transform for amount and an empirical P(channel | amount-decile) pool for channel.
+It is an inverse-transform sampler with a binned conditional, not a joint Gaussian
+copula (the 3-dim MVN's web/app dimensions were sampled but never used — noted in
+§3.2, rev. 3). The second row is a genuine Gaussian copula on the mixed pair
+(`scripts/copula_strict.py`, added 2027-01-01): normal scores for amount, one
+probit latent for channel ordered app < web < pos, correlation by MLE. It passes
+KS and TV but **fails the ±20% drift gate on web (+28%)** — so the "copula passes"
+claim is true only for the binned-conditional variant.
 
 ### 3.4 Figures
 
