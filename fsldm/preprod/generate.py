@@ -1,6 +1,7 @@
 """Generate one seeded calendar year of linked, entirely synthetic payment histories."""
 import argparse
 import calendar
+from collections import defaultdict
 import csv
 import datetime as dt
 import json
@@ -30,11 +31,14 @@ def money(cents):
 
 def generate(out, customers=1000, events=60000, seed=42):
     """IDs in the generated files follow the identity order used by the CSV loader."""
-    if customers < 2 or events < 42 * customers or seed < 0:
-        raise ValueError("Use at least two customers, 42 events per customer and a nonnegative seed")
+    if customers < 2 or seed < 0:
+        raise ValueError("Use at least two customers and a nonnegative seed")
+    employers = max(1, customers // 20)
+    scheduled = 36 * customers + 12 * employers + 2 * (events // 50) + events // 25
+    if events <= scheduled:
+        raise ValueError(f"Need more than {scheduled} events to include purchases after scheduled payments")
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    employers = max(1, customers // 20)
     rng = np.random.default_rng(seed)
     dims = SimpleNamespace(out=out, persons=customers, orgs=employers, locations=customers)
     counts = core.write_dimensions(dims, rng)
@@ -68,7 +72,7 @@ def generate(out, customers=1000, events=60000, seed=42):
         if guarantor:
             roles.append((aid, guarantor, "GUARANTOR", None, opened, closed))
         if reserve is not None:
-            reserves.append((aid, money(reserve)))
+            reserves.append((aid, reserve))
         return aid
 
     # Primary RUB account IDs match the respective person or employer ID.
@@ -94,12 +98,12 @@ def generate(out, customers=1000, events=60000, seed=42):
                    ["arrangement_no", "product_id", "currency", "status", "opened_on", "closed_on"], accounts)
     core.write_csv(out / "arrangement_party.csv",
                    ["arrangement_id", "party_id", "party_role", "share_pct", "valid_from", "valid_to"], roles)
-    core.write_csv(out / "opening.csv", ["arrangement_id", "opening_balance"], reserves)
     counts.update(arrangement=len(accounts), arrangement_party=len(roles), customer=customers,
                   opening=len(reserves))
 
     # File order assigns the event IDs referenced by each transfer. Timestamps define
     # business order. Amounts stay in integer minor units until CSV serialization.
+    postings = defaultdict(list)
     rows = transfers = 0
     with (out / "event.csv").open("w", newline="") as ef, (out / "transfer.csv").open("w", newline="") as tf:
         writer, pairs = csv.writer(ef), csv.writer(tf)
@@ -110,6 +114,7 @@ def generate(out, customers=1000, events=60000, seed=42):
         def post(ts, owner, direction, cents, kind, channel="WEB", aid=None, currency="RUB"):
             nonlocal rows
             rows += 1
+            postings[aid or owner].append((ts, cents if direction == "C" else -cents))
             writer.writerow(("TRANSACTION", ts, aid or owner, owner, core.CHANNEL_ID[channel],
                              money(cents), currency, direction, kind))
 
@@ -184,6 +189,17 @@ def generate(out, customers=1000, events=60000, seed=42):
             aid, ccy = secondary[i] if i in secondary and rng.random() < .4 else (i, "RUB")
             cents = max(1, round(float(amount) * 100 * (core.USD_SCALE if ccy == "USD" else 1)))
             post(random_time(int(month)), i, "D", cents, "PURCHASE", CODES[channel], aid, ccy)
+    # Unusual seeds can put large bills or payments before the next salary.
+    # Increase only insufficient starting reserves. Never insert balancing events.
+    opening = []
+    for aid, initial in reserves:
+        balance = int(initial)
+        shortfall = 0
+        for _, change in sorted(postings[aid], key=lambda item: item[0]):
+            balance += change
+            shortfall = max(shortfall, -balance)
+        opening.append((aid, money(initial + shortfall)))
+    core.write_csv(out / "opening.csv", ["arrangement_id", "opening_balance"], opening)
     counts.update(event=rows, transfer=transfers)
     manifest = {"year": YEAR, "seed": seed, "numpy": np.__version__, "counts": counts,
                 "sha256": {name: core.sha256_file(out / (name + ".csv")) for name in counts}}

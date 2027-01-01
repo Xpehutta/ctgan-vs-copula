@@ -189,6 +189,11 @@ The original training scripts can replace tracked samples and update `experiment
 
 ## PostgreSQL demo
 
+For **analytics and reporting**, start with the [persistent pre-production database](fsldm/preprod/README.md).
+It links 1,000 retail customers to 50 employers and 60,000 events, with monthly
+balances, payroll and peer transfers. The [example SQL](fsldm/preprod/examples.sql)
+traces each payment from a customer statement to the portfolio totals.
+
 The [FSL-DM example](fsldm/README.md) extends the payment data into 12 linked tables for parties, accounts, products, campaigns and events. Its generator uses the known source parameters. The default [generation report](fsldm/synthetic/generation_report.json) covers **60,000 events**, including 55,200 transactions.
 
 [Entity relationship diagram](fsldm/er_diagram.png) · [Schema](fsldm/sql/01_schema.sql) · [Example queries](fsldm/sql/03_queries.sql) · [CSV generator](fsldm/synthetic/generate_synthetic.py)
