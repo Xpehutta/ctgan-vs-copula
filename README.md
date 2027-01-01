@@ -46,8 +46,7 @@ python scripts/plot_habr_figs.py
 python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
 ```
 
-Everything is deterministic given the logged seeds; the report marks which numbers
-came from which run.
+Every script seeds both NumPy and PyTorch before any CTGAN fit (CPU, `torch.manual_seed`), so runs are deterministic given the logged seeds; the report marks which numbers came from which run.
 
 ## Pre-declared gates (fixed before any run)
 

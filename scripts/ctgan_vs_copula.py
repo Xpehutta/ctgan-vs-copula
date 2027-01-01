@@ -74,7 +74,7 @@ if not __import__("os").environ.get("SKIP_CTGAN"):
         print(f"  (ctgan seed={seed}: {time.time()-t0:.0f}s)", flush=True)
         evaluate(syn, f"ctgan s={seed} log+bs200")
 
-# ---------- 2. Gaussian Copula вручную ----------
+# ---------- 2. Empirical-quantile copula (amount) + binned conditional channel ----------
 t0 = time.time()
 # категориальные — эмпирические распределения, числовые — empirical CDF → нормаль
 from scipy.stats import norm
@@ -107,5 +107,5 @@ for i in range(N):
 syn_amt = np.quantile(a, np.clip(norm.cdf(zs[:, 0]), 0, 1))
 synth_c = pd.DataFrame({"amount": np.round(syn_amt, 2), "channel": ch_syn})
 synth_c["is_big"] = (synth_c["amount"] > 200).astype(int)
-print(f"  (gaussian copula: {time.time()-t0:.1f}s, без обучения вообще)", flush=True)
-evaluate(synth_c, "copula")
+print(f"  (emp-quantile copula + binned channel: {time.time()-t0:.1f}s, без обучения вообще)", flush=True)
+evaluate(synth_c, "emp-quantile copula")

@@ -50,6 +50,9 @@ def evaluate(real, syn, tag):
 
 def run(tag, use_log=False, **kw):
     from ctgan import CTGAN
+    import torch
+
+    torch.manual_seed(42)   # CTGAN trains on PyTorch RNG; seed it for reproducibility
     train = df.copy()
     if use_log:
         train["amount"] = np.log1p(train["amount"])

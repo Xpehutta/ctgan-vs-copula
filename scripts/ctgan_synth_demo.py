@@ -34,7 +34,9 @@ df["is_big"] = (df["amount"] > 200).astype(int)   # категориальный
 
 # ---------- 2. Обучение CTGAN ----------
 from ctgan import CTGAN
+import torch
 
+torch.manual_seed(42)   # CTGAN trains on PyTorch RNG; seed it for reproducibility
 t0 = time.time()
 model = CTGAN(epochs=500, enable_gpu=False, generator_dim=(256, 256), discriminator_dim=(256, 256),
               discriminator_steps=1, verbose=False)
