@@ -1,0 +1,1848 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Payments pre-production · Linux installation manual</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173044;background:#f4f7f8;font:16px/1.58 system-ui,sans-serif}main{max-width:980px;margin:auto;background:white}header{background:#102e41;color:#fff;padding:42px 7% 36px}header b,.num{font-size:13px;font-weight:720;letter-spacing:1.55px;color:#087164}header b{color:#7bdfc9}header div{font-size:clamp(25px,4vw,36px);font-weight:730;line-height:1.2;margin:13px 0}header span{color:#cee1e8}nav{display:flex;flex-wrap:wrap;gap:7px 24px;padding:13px 7%;background:#dfefec;position:sticky;top:0;z-index:2}nav a{font-size:14px;font-weight:690;text-decoration:none}a{color:#00665d;text-underline-offset:3px}section{padding:42px 7%;border-bottom:1px solid #dae5e7}h1,h2{line-height:1.25;color:#0c3148}h1{font-size:30px;margin:12px 0 20px}h2{font-size:21px;margin:36px 0 13px}p{margin:12px 0}code{font:0.91em/1.55 ui-monospace,Menlo,Consolas,monospace;background:#eff4f5;border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}pre{padding:18px 20px;background:#102e41;color:#f2fbff;border-radius:7px;overflow:auto;line-height:1.5}pre code{font-size:13.6px;background:none;padding:0}table{width:100%;border-collapse:collapse;font-size:15px;margin:18px 0}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid #dae5e7}th{background:#e8f3f1;color:#124c49}tr:nth-child(even){background:#f8fafb}blockquote{margin:18px 0;border-left:4px solid #bc6e21;background:#fff5e3;padding:6px 18px}summary{cursor:pointer;padding:12px 0;color:#075c56;font-weight:bold}details{border-bottom:1px solid #dae5e7}section,h2,details{scroll-margin-top:94px}footer{padding:20px 7%;color:#537183}button{border:1px solid #a6c1ca;color:#24576a;background:white;padding:5px 12px;cursor:pointer;border-radius:4px;float:right;margin:8px}article{display:flow-root}article pre{margin:0 0 20px}article button+pre{clear:both}article button{margin:0 0 4px} @media(max-width:640px){section{padding:30px 5%}table{display:block;overflow:auto}nav{position:static}}@media print{body{background:white;font-size:10pt}nav,button,header,#files,footer{display:none}section{padding:0;border:0;break-before:page}#start{break-before:auto}h2,h1{break-after:avoid}pre,table,blockquote,tr{break-inside:avoid}pre{white-space:pre-wrap;background:#f1f5f7;color:#153247;border:1px solid #d5e0e5;padding:9px}pre code{font-size:8.6pt}table{font-size:9pt}h2{margin-top:20px}a{text-decoration:none}a[href^="https"]::after{content:" (" attr(href) ")";font-size:8pt;overflow-wrap:anywhere}}
+</style><main><header><b>FSL-DM　 /　 OPERATIONS MANUAL</b><div>Payments pre-production on Linux</div><span>Ubuntu Server 24.04 LTS　·　PostgreSQL 18　·　1,000 customers　·　60,000 events</span></header>
+<nav><a href="#start">Start here</a><a href="#docker">A · Docker Compose</a><a href="#native">B · Native PostgreSQL</a><a href="#reference">Data reference</a><a href="#files">Files</a></nav><section id="start"><div class="num">01 / 04　·　START HERE</div><h1>Deploy the payments database on Linux</h1>
+<p>This manual recreates the <strong>2026 synthetic payments database</strong> on a second machine. The package includes the schema, seeded Python generator, SQL loader, reporting views, and checks. It contains no customer records, passwords, database dumps or Docker volumes. The new server generates its own data and credentials.</p>
+<p>Choose <strong>one</strong> installation path after completing steps 1–3. The shell commands target a fresh <strong>Ubuntu Server 24.04 LTS</strong> host with Bash, sudo, SSH access, and internet access to install packages. The database stays on the server's loopback interface.</p>
+<table>
+<thead>
+<tr>
+<th>Path</th>
+<th>Use it when</th>
+<th>PostgreSQL endpoint on the server</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#docker">A · Docker Compose</a></td>
+<td>You want the same persistent layout as the original installation. Recommended.</td>
+<td><code>127.0.0.1:55432</code></td>
+</tr>
+<tr>
+<td><a href="#native">B · Native PostgreSQL</a></td>
+<td>You want PostgreSQL 18 managed by Ubuntu and systemd.</td>
+<td><code>127.0.0.1:5432</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Protect existing databases.</strong> Use a dedicated test host or cluster. Stop on any unexpected error. Never run <code>01_schema.sql</code> alone on an existing database. It drops the <code>fsl</code> schema. The installation paths below use a guarded loader that refuses to overwrite an existing <code>fsl</code> schema.</p>
+</blockquote>
+<h2 id="start-1-transfer-the-kit-from-your-workstation">1. Transfer the kit from your workstation</h2>
+<p>Open a terminal in the folder containing the two files below. Replace <code>ops@server.example.com</code> with your SSH destination. Keep the archive and checksum together.</p>
+<pre><code class="language-bash">scp payments-preprod-linux.tar.gz payments-preprod-linux.tar.gz.sha256 ops@server.example.com:
+ssh ops@server.example.com
+</code></pre>
+<h2 id="start-2-verify-and-unpack-on-the-server">2. Verify and unpack on the server</h2>
+<p>Run the remaining setup commands on the <strong>Linux server</strong>. Check the release and architecture. The package commands below are for Ubuntu 24.04 on amd64 or arm64. Use the distribution's own package instructions on other releases.</p>
+<pre><code class="language-bash">cd &quot;$HOME&quot;
+cat /etc/os-release
+dpkg --print-architecture
+df -h &quot;$HOME&quot;
+sha256sum -c payments-preprod-linux.tar.gz.sha256
+</code></pre>
+<p>Expect <code>payments-preprod-linux.tar.gz: OK</code>. On mismatch, stop and transfer both files again. The next command only extracts into a new directory. If <code>payments-kit</code> already exists, preserve it and check what is running before continuing.</p>
+<pre><code class="language-bash">umask 077
+mkdir payments-kit &amp;&amp; tar -xzf payments-preprod-linux.tar.gz --strip-components=1 -C payments-kit
+cd &quot;$HOME/payments-kit/fsldm/preprod&quot;
+ls README.md generate.py manage.sh load.sql validate.sql acceptance.sql
+</code></pre>
+<h2 id="start-3-install-the-generator">3. Install the generator</h2>
+<p>Use your ordinary SSH account. This setup needs Python and NumPy only. There is no model training step.</p>
+<pre><code class="language-bash">sudo apt-get update
+sudo apt-get install -y ca-certificates curl python3 python3-venv
+cd &quot;$HOME/payments-kit/fsldm/preprod&quot;
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install numpy==2.4.4
+python -c 'import sys, numpy; print(sys.version.split()[0], numpy.__version__)'
+</code></pre>
+<p>The reference Linux run used Python 3.12 and NumPy 2.4.4. After reconnecting, return to this directory and run <code>. .venv/bin/activate</code> before using the generator.</p>
+<p><strong>Next, complete <a href="#docker">A · Docker Compose</a> or <a href="#native">B · Native PostgreSQL</a>.</strong> Then return to step 4.</p>
+<h2 id="start-4-check-the-result">4. Check the result</h2>
+<p>Both paths use seed <code>42</code>, 1,000 individual customers, 50 employers and 60,000 events. The generator produces 15 CSV files plus a manifest with row counts, the seed, NumPy version and file hashes. The loader uses the original CSV order to assign identities and connect child rows to parents. Keep the files together and do not sort them separately.</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Objects created</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Core schema</td>
+<td>12 tables for parties, organizations, locations, products, features, campaigns, channels, contracts, roles and events</td>
+</tr>
+<tr>
+<td>Reporting data</td>
+<td><code>customer</code>, <code>opening</code>, <code>transfer</code>, <code>dataset</code></td>
+</tr>
+<tr>
+<td>Views</td>
+<td>Three core views plus statements, paired transfers, monthly account balances, customer summaries and portfolio totals</td>
+</tr>
+</tbody>
+</table>
+<p>Look for <strong><code>PREPROD_OK</code></strong>, a successful command exit, and a successful login as <strong><code>analytics</code></strong> with <code>read_only = on</code>. Validation checks counts, eligibility, ownership, dates, currency, payroll, transfer legs and balances. The acceptance query also checks balance continuity and the reporting user's access.</p>
+<table>
+<thead>
+<tr>
+<th>Reference check</th>
+<th style="text-align:right">Expected result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Customers / employers / contracts</td>
+<td style="text-align:right">1,000 / 50 / 2,050</td>
+</tr>
+<tr>
+<td>Events / financial postings / contacts</td>
+<td style="text-align:right">60,000 / 57,600 / 2,400</td>
+</tr>
+<tr>
+<td>Paired transfers</td>
+<td style="text-align:right">13,200</td>
+</tr>
+<tr>
+<td>Months per currency</td>
+<td style="text-align:right">12</td>
+</tr>
+<tr>
+<td>December RUB closing balance</td>
+<td style="text-align:right">310,133,264.53</td>
+</tr>
+<tr>
+<td>December USD closing balance</td>
+<td style="text-align:right">62,856.31</td>
+</tr>
+</tbody>
+</table>
+<p>The balances are reference values for the supplied seed and generator. For different seeds or library versions compare manifests and validate the accounting identities. Keep currencies separate. A transfer has two postings and one row in <code>fsl.v_transfers</code>.</p>
+<h2 id="start-5-connect-from-your-workstation">5. Connect from your workstation</h2>
+<p>Run <strong>one</strong> tunnel command on the workstation, using the same SSH destination as step 1. Leave the session running while your reporting client is connected. The local port <code>65432</code> avoids a conflict with the original database. <a href="https://www.postgresql.org/docs/18/ssh-tunnels.html">PostgreSQL SSH tunneling instructions</a></p>
+<p><strong>A · Docker</strong></p>
+<pre><code class="language-bash">ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:65432:127.0.0.1:55432 ops@server.example.com
+</code></pre>
+<p><strong>B · Native</strong></p>
+<pre><code class="language-bash">ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:65432:127.0.0.1:5432 ops@server.example.com
+</code></pre>
+<p>Use these settings in DBeaver, DataGrip or another PostgreSQL client.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host / port</td>
+<td><code>127.0.0.1</code> / <code>65432</code> on your workstation</td>
+</tr>
+<tr>
+<td>Database / schema</td>
+<td><code>payments_preprod</code> / <code>fsl</code></td>
+</tr>
+<tr>
+<td>Login</td>
+<td><code>analytics</code></td>
+</tr>
+<tr>
+<td>Password</td>
+<td>Docker's server-side <code>.local/reader</code> or the native reader password you chose</td>
+</tr>
+<tr>
+<td>First view</td>
+<td><code>fsl.v_monthly_kpi</code></td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-sql">SELECT month, active_customers, payroll, purchases, net_flow, closing_balance
+FROM fsl.v_monthly_kpi
+WHERE currency = 'RUB'
+ORDER BY month;
+</code></pre>
+<p>Expect 12 rows, one per month. Use <a href="#source-examples-sql">examples.sql</a> to follow an individual account or employer. The <a href="#reference">data dictionary and assumptions</a> explain the seeded spending model and how joint balances are attributed.</p>
+<h2 id="start-6-generate-a-different-scenario">6. Generate a different scenario</h2>
+<p>Run this on the server from the preprod directory with the virtual environment active. Pick a <strong>new output directory</strong> for each experiment. This produces files only and leaves the running database unchanged.</p>
+<pre><code class="language-bash">python3 generate.py --customers 2000 --events 120000 --seed 13 --out .local/scenario-13
+</code></pre>
+<p>For a new database with these settings, change the three values in the first initialization of a separate fresh installation. The existing snapshot is preserved on repeat initialization. Use a verified database backup when you need an exact copy of a modified database, including changes made after generation.</p>
+<h2 id="start-troubleshooting">Troubleshooting</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Missing NumPy</td>
+<td>Return to <code>~/payments-kit/fsldm/preprod</code>, activate <code>.venv</code> and check <code>python -m pip show numpy</code>.</td>
+</tr>
+<tr>
+<td>Missing <code>data/*.csv</code> or manifest</td>
+<td>Check <code>.local/data</code>. Native <code>psql</code> must run from <code>.local</code>. Docker reads its mounted <code>data</code> directory.</td>
+</tr>
+<tr>
+<td>Existing schema or role</td>
+<td>Confirm the server, port, database and owner. Preserve existing objects. A failed transactional load can be retried if the target is still empty.</td>
+</tr>
+<tr>
+<td>No <code>PREPROD_OK</code></td>
+<td>Read the first SQL error. Verify that all CSVs came from the same run and were loaded in order.</td>
+</tr>
+<tr>
+<td>Login failure</td>
+<td>Test locally on the server before checking the SSH tunnel. Use the new server's credentials.</td>
+</tr>
+<tr>
+<td>Port already in use</td>
+<td>Identify the existing service. If only the workstation port is occupied, change <code>65432</code> in the tunnel and client together.</td>
+</tr>
+</tbody>
+</table>
+</section><section id="docker"><div class="num">02 / 04　·　A · DOCKER COMPOSE</div><h1>A · PostgreSQL 18 with Docker Compose</h1>
+<p>Complete <a href="#start">Linux steps 1–3</a> first. Use this path to reproduce the original layout on a dedicated Ubuntu Server 24.04 host. Docker runs PostgreSQL. Python on the host generates the files. There is no separate PostgreSQL package to install.</p>
+<h2 id="docker-a1-install-docker-engine-and-compose">A1. Install Docker Engine and Compose</h2>
+<p>Skip the package commands if <code>sudo docker version</code> and <code>sudo docker compose version</code> already work with a recent Compose plugin. On a host with an existing container runtime, review package conflicts with the administrator before making changes. These commands use the <a href="https://docs.docker.com/engine/install/ubuntu/">official Docker Ubuntu repository</a>.</p>
+<pre><code class="language-bash">sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  -o /etc/apt/keyrings/docker.asc
+sudo chmod 0644 /etc/apt/keyrings/docker.asc
+sudo tee /etc/apt/sources.list.d/docker.sources &gt;/dev/null &lt;&lt;EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: noble
+Components: stable
+Architectures: $(dpkg --print-architecture)
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo systemctl enable --now docker
+sudo docker version
+sudo docker compose version
+</code></pre>
+<h2 id="docker-a2-check-the-target-and-download-postgresql">A2. Check the target and download PostgreSQL</h2>
+<p>Use the following directory and environment in each SSH session. <code>PAYMENTS_DOCKER_SUDO=1</code> makes the management script use sudo only for Docker. The generator and files belong to your SSH account.</p>
+<pre><code class="language-bash">cd &quot;$HOME/payments-kit/fsldm/preprod&quot;
+. .venv/bin/activate
+export PAYMENTS_DOCKER_SUDO=1
+sudo docker compose config -q
+sudo docker compose ps -a
+sudo docker volume ls --filter name=fsldm-analytics_pgdata
+sudo ss -ltn 'sport = :55432'
+</code></pre>
+<p>On first installation there should be no project containers, matching volume, or listener on 55432. Stop if any belong to another installation. The dedicated project name is <code>fsldm-analytics</code>. Download the PostgreSQL 18 image specified by <a href="#source-compose-yaml">compose.yaml</a>.</p>
+<pre><code class="language-bash">sudo docker compose pull db
+</code></pre>
+<h2 id="docker-a3-create-the-database-schema-and-linked-data">A3. Create the database, schema and linked data</h2>
+<pre><code class="language-bash">./manage.sh init --customers 1000 --events 60000 --seed 42
+sudo docker compose ps
+</code></pre>
+<p>The script generates local passwords, starts <code>payments_preprod</code> on a named volume and waits for a healthy server. It runs <a href="#source-generate-py">generate.py</a>, then <a href="#source-load-sql">load.sql</a> inside a single transaction. The loader creates the tables and indexes, imports the linked rows, creates the reporting views, validates balances and grants the reporting login read access. The initial notice about a missing <code>fsl</code> schema is expected on an empty database.</p>
+<p><strong>Do not run the demo seed script or the standalone CSV loader.</strong> They serve different datasets. Rerunning <code>init</code> preserves an existing schema even when new seed arguments are supplied.</p>
+<h2 id="docker-a4-validate-and-query">A4. Validate and query</h2>
+<pre><code class="language-bash">./manage.sh check
+./manage.sh query &lt; acceptance.sql
+./manage.sh query &lt; examples.sql
+</code></pre>
+<p>Compare the results with <a href="#start-4-check-the-result">Linux step 4</a>. The server binds to <code>127.0.0.1:55432</code>. The user is <code>analytics</code>. Retrieve its password from <code>.local/reader</code> in a private terminal and store it in your password manager. Reserve <code>.local/admin</code> for administration. Keep both files with the deployment. Replacing a password file alone does not rotate a database password.</p>
+<p>For remote reporting, use the <a href="#start-5-connect-from-your-workstation">Docker SSH tunnel</a>. To export monthly totals directly on the server, run the following command.</p>
+<pre><code class="language-bash">umask 077
+./manage.sh query &gt; .local/monthly-kpis.csv &lt;&lt;'SQL'
+COPY (SELECT * FROM fsl.v_monthly_kpi ORDER BY currency, month) TO STDOUT WITH CSV HEADER;
+SQL
+wc -l .local/monthly-kpis.csv
+</code></pre>
+<p>The default export has 25 lines including the header.</p>
+<h2 id="docker-a5-back-up-and-prove-the-backup-works">A5. Back up and prove the backup works</h2>
+<p>Run the following commands in the same shell. The timestamped archive is written under <code>.local/</code>. Retain a protected off-host copy. This restore drill creates a separate database and leaves the original intact.</p>
+<pre><code class="language-bash">backup=$(./manage.sh backup) &amp;&amp; test -s &quot;$backup&quot; &amp;&amp; echo &quot;$backup&quot;
+checkdb=&quot;payments_check_$(date -u +%Y%m%d%H%M%S)&quot;
+sudo docker compose exec -T db createdb -U postgres &quot;$checkdb&quot; &amp;&amp;
+sudo docker compose exec -T db pg_restore -U postgres --exit-on-error \
+  --no-owner --no-acl -d &quot;$checkdb&quot; &lt; &quot;$backup&quot; &amp;&amp;
+sudo docker compose exec -T db psql -X -U postgres -d &quot;$checkdb&quot; \
+  -v ON_ERROR_STOP=1 -f validate.sql
+</code></pre>
+<p>Expect <code>PREPROD_OK</code>. The check database remains for inspection. The backup omits role passwords and grants. Recreate permissions separately when restoring onto another cluster. <a href="https://www.postgresql.org/docs/18/app-pgrestore.html">PostgreSQL restore reference</a></p>
+<h2 id="docker-a6-operate-the-service">A6. Operate the service</h2>
+<p>Use <code>./manage.sh stop</code> for a planned stop and <code>./manage.sh start</code> to resume. After restart run <code>./manage.sh check</code>. Preserve the deployment directory and the Docker volume. <strong>Do not use <code>docker compose down -v</code> on this installation.</strong> It removes the persistent database volume.</p>
+<p>If startup fails, inspect <code>sudo docker compose logs --tail=80 db</code>. For a Docker socket permission error, check the variable in A2. For a failed load, fix the first error, verify the schema is still absent and repeat A3. If you see <code>Existing snapshot preserved</code>, run A4.</p>
+</section><section id="native"><div class="num">03 / 04　·　B · NATIVE POSTGRESQL</div><h1>B · Native PostgreSQL 18 on Ubuntu</h1>
+<p>Complete <a href="#start">Linux steps 1–3</a> first. This path installs PostgreSQL as a system service on a dedicated Ubuntu Server 24.04 host. Use a fresh cluster. The database owner and reporting login are separate. Docker is not required.</p>
+<h2 id="native-b1-install-postgresql">B1. Install PostgreSQL</h2>
+<p>Use the <a href="https://www.postgresql.org/download/linux/ubuntu/">PostgreSQL Ubuntu package repository</a> to request major version 18 explicitly. The repository helper may prompt for confirmation. If the machine already hosts databases, check the cluster list with its administrator before installing another server.</p>
+<pre><code class="language-bash">sudo apt-get install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt-get update
+sudo apt-get install -y postgresql-18 postgresql-client-18
+sudo systemctl enable --now postgresql
+pg_lsclusters
+psql --version
+</code></pre>
+<p>Expect cluster <code>18 main</code>, port <code>5432</code>, status <code>online</code>. If it exists but is down, use <code>sudo pg_ctlcluster 18 main start</code>. If no 18 cluster exists on your fresh host and port 5432 is free, run <code>sudo pg_createcluster 18 main --start</code> once. Stop if a different cluster uses that port. Confirm the target before creating anything.</p>
+<pre><code class="language-bash">sudo -u postgres psql -X -p 5432 -d postgres -v ON_ERROR_STOP=1 &lt;&lt;'SQL'
+SELECT version();
+SHOW listen_addresses;
+SELECT datname FROM pg_database WHERE datname = 'payments_preprod';
+SELECT rolname FROM pg_roles WHERE rolname IN ('payments_owner','analytics');
+SQL
+</code></pre>
+<p>Check for PostgreSQL 18, a local-only listener such as <code>localhost</code>, and zero matching databases or roles. If the names are already in use, do not modify those objects. Use a fresh cluster or confirm that this is a previously initialized installation.</p>
+<h2 id="native-b2-create-two-logins-and-an-empty-database">B2. Create two logins and an empty database</h2>
+<p>Choose two distinct passwords at the prompts. Keep them in a password manager. Use <a href="https://www.postgresql.org/docs/18/app-createuser.html">createuser's password prompt</a> to keep them out of shell history.</p>
+<pre><code class="language-bash">sudo -u postgres createuser -p 5432 --login --no-superuser --no-createdb \
+  --no-createrole --pwprompt payments_owner
+sudo -u postgres createuser -p 5432 --login --no-superuser --no-createdb \
+  --no-createrole --pwprompt analytics
+sudo -u postgres createdb -p 5432 -O payments_owner payments_preprod
+sudo -u postgres psql -X -p 5432 -d postgres -v ON_ERROR_STOP=1 &lt;&lt;'SQL'
+ALTER ROLE analytics IN DATABASE payments_preprod SET search_path = fsl, public;
+ALTER ROLE analytics IN DATABASE payments_preprod SET default_transaction_read_only = on;
+SQL
+</code></pre>
+<p>The <code>payments_owner</code> login owns the database and creates its tables. The <code>analytics</code> login receives SELECT access at the end of the load. The loader does not need the PostgreSQL administrator's password.</p>
+<h2 id="native-b3-generate-the-linked-csvs">B3. Generate the linked CSVs</h2>
+<p>Run as your ordinary SSH user. Use the same directory and variables after reconnecting.</p>
+<pre><code class="language-bash">cd &quot;$HOME/payments-kit/fsldm/preprod&quot;
+. .venv/bin/activate
+export PGHOST=127.0.0.1 PGPORT=5432 PGDATABASE=payments_preprod
+umask 077
+mkdir -p .local
+python3 generate.py --customers 1000 --events 60000 --seed 42 --out .local/data
+python3 -m json.tool .local/data/manifest.json
+</code></pre>
+<p>The manifest should show <code>customer = 1000</code>, <code>transfer = 13200</code> and <code>event = 60000</code>. The two sides of each transfer already count toward 60,000 events.</p>
+<h2 id="native-b4-create-the-model-and-load-the-data">B4. Create the model and load the data</h2>
+<p>Run this entire block from <code>fsldm/preprod</code>. Enter the <strong>payments_owner</strong> password. The subshell changes into <code>.local</code> so the client can read <code>data/*.csv</code>. SQL includes resolve relative to the SQL file. The closing parenthesis returns you to the preprod directory.</p>
+<pre><code class="language-bash">(
+  cd .local &amp;&amp;
+  psql -X -U payments_owner -v reader_precreated=1 -v ON_ERROR_STOP=1 \
+    --single-transaction -f ../load.sql
+)
+</code></pre>
+<p><a href="#source-load-sql">load.sql</a> checks that the database is named <code>payments_preprod</code> and the schema is absent. It creates <a href="#source-01_schema-sql">the core schema</a>, loads the parent and child tables in identity order, adds the reporting tables and <a href="#source-reporting-sql">views</a>, runs <a href="#source-validate-sql">validation</a> and grants read access. <code>reader_precreated=1</code> uses B2's reporting login instead of Docker's secret file.</p>
+<p>Expect <code>PREPROD_OK</code> followed by successful grants. If the command fails, the transaction rolls back. The empty database and two logins created in B2 remain. Correct the first error and rerun B4 after checking the schema is absent. <a href="https://www.postgresql.org/docs/18/app-psql.html">PostgreSQL single-transaction behavior</a></p>
+<h2 id="native-b5-verify-the-reporting-login">B5. Verify the reporting login</h2>
+<p>Use the password for the user named by each command. Check the default seed totals against <a href="#start-4-check-the-result">Linux step 4</a>.</p>
+<pre><code class="language-bash">psql -X -U payments_owner -v ON_ERROR_STOP=1 -f validate.sql
+psql -X -U analytics -v ON_ERROR_STOP=1 -f acceptance.sql
+psql -X -U analytics -v ON_ERROR_STOP=1 -f examples.sql
+</code></pre>
+<p>For remote reporting, follow the <a href="#start-5-connect-from-your-workstation">native SSH tunnel instructions</a>. To export monthly totals, run the following on the server.</p>
+<pre><code class="language-bash">psql -X -U analytics -v ON_ERROR_STOP=1 --csv \
+  -c 'SELECT * FROM fsl.v_monthly_kpi ORDER BY currency, month' \
+  &gt; .local/monthly-kpis.csv
+</code></pre>
+<h2 id="native-b6-back-up-and-verify-recovery">B6. Back up and verify recovery</h2>
+<p>Create the backup as the database owner. The recovery drill targets a separate empty database. It leaves the original snapshot unchanged.</p>
+<pre><code class="language-bash">umask 077
+backup=&quot;.local/payments-$(date -u +%Y%m%dT%H%M%SZ).dump&quot;
+pg_dump -U payments_owner -Fc --no-acl -f &quot;$backup&quot; payments_preprod &amp;&amp;
+test -s &quot;$backup&quot; &amp;&amp; echo &quot;$backup&quot;
+</code></pre>
+<p>Keep a protected copy off the server. In the same terminal run the following. The administrator uses the local socket to create the check database. The owner restores through TCP.</p>
+<pre><code class="language-bash">checkdb=&quot;payments_check_$(date -u +%Y%m%d%H%M%S)&quot;
+sudo -u postgres createdb -h /var/run/postgresql -p 5432 -O payments_owner &quot;$checkdb&quot; &amp;&amp;
+pg_restore -U payments_owner --exit-on-error --no-owner --no-acl \
+  -d &quot;$checkdb&quot; &quot;$backup&quot; &amp;&amp;
+psql -X -U payments_owner -d &quot;$checkdb&quot; -v ON_ERROR_STOP=1 -f validate.sql
+</code></pre>
+<p>Expect <code>PREPROD_OK</code>. The check database remains for inspection. The archive excludes roles and access grants. When moving a dump to a fresh cluster, provision the roles separately and grant the reader access to the restored schema. Do not initialize a new generated snapshot in the same target before restoring. <a href="https://www.postgresql.org/docs/18/app-pgrestore.html">PostgreSQL restore reference</a></p>
+<p>If authentication fails, verify the exported host, port and database, then check the role name. Keep password authentication enabled. A reference to <code>/run/secrets/reader</code> indicates that the B4 flag was omitted or the server has an older loader.</p>
+</section><section id="reference"><div class="num">04 / 04　·　DATA REFERENCE</div><h1>Linked payment data for reporting</h1>
+<p>A local PostgreSQL 18 database for testing analytics across customers, employers,
+products, accounts, transfers and monthly balances. The default snapshot covers
+January through December 2026 in UTC. All data is simulated.</p>
+<h2 id="reference-install-on-another-server">Install on another server</h2>
+<p>Start with the <a href="#start">Linux installation guide</a>. It covers transferring the
+kit, installing dependencies, deploying with <a href="#docker">Docker</a> or
+<a href="#native">native PostgreSQL</a>, and checking the resulting balances.
+The commands below assume the Docker deployment.</p>
+<h2 id="reference-connect">Connect</h2>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Host and port</td>
+<td><code>127.0.0.1</code> and <code>55432</code></td>
+</tr>
+<tr>
+<td>Database and schema</td>
+<td><code>payments_preprod</code> and <code>fsl</code></td>
+</tr>
+<tr>
+<td>Read-only login</td>
+<td><code>analytics</code></td>
+</tr>
+<tr>
+<td>Password file</td>
+<td><code>fsldm/preprod/.local/reader</code> on the host</td>
+</tr>
+<tr>
+<td>First dataset for your BI tool</td>
+<td><code>fsl.v_monthly_kpi</code></td>
+</tr>
+</tbody>
+</table>
+<p>For a new installation, start Docker Desktop and install Python 3 and NumPy.
+From the repository root, run the following commands. Initialization creates
+random local credentials, starts a dedicated Compose project, generates CSVs
+and loads the database in a single transaction. Running it again preserves an
+existing snapshot.</p>
+<pre><code class="language-bash">cd fsldm/preprod
+./manage.sh init
+./manage.sh check
+./manage.sh query &lt; examples.sql
+</code></pre>
+<p>For a first chart, plot month against closing balance, filtered to one currency.</p>
+<pre><code class="language-sql">SELECT month, active_customers, payroll, household, purchases,
+       net_flow, closing_balance
+FROM fsl.v_monthly_kpi
+WHERE currency = 'RUB'
+ORDER BY month;
+</code></pre>
+<h2 id="reference-choosing-a-view">Choosing a view</h2>
+<table>
+<thead>
+<tr>
+<th>View</th>
+<th>One row per</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>fsl.v_monthly_kpi</code></td>
+<td>Month and currency</td>
+<td>Retail deposits, cash flows and spending trends</td>
+</tr>
+<tr>
+<td><code>fsl.v_customer_monthly</code></td>
+<td>Customer, month and currency</td>
+<td>Income, expenses, balance changes and segments</td>
+</tr>
+<tr>
+<td><code>fsl.v_monthly_balance</code></td>
+<td>Funded account and month</td>
+<td>Reconcile every account, including quiet months and employers</td>
+</tr>
+<tr>
+<td><code>fsl.v_statement</code></td>
+<td>Posted debit or credit</td>
+<td>Audit the running balance, ordered by <code>event_ts, event_id</code></td>
+</tr>
+<tr>
+<td><code>fsl.v_transfers</code></td>
+<td>Internal payment</td>
+<td>Trace the sender, recipient and two event IDs</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="#source-examples-sql">example queries</a> trace a customer through their employer,
+payroll transfers, primary account and monthly statement. Use stable IDs or
+<code>customer_no</code> when joining. Fictional display names can repeat.</p>
+<p><strong>Avoid double counting.</strong> The two legs of a transfer are separate events.
+Count transfers with <code>v_transfers</code>. The retail views count each account once,
+under the majority owner, and exclude employer accounts. Opening and closing
+balances are snapshots. Sum them across accounts at the same date, never
+across months or currencies. In each currency the closing balance equals
+opening balance plus credits minus debits.</p>
+<h2 id="reference-what-the-default-generator-creates">What the default generator creates</h2>
+<p>The <a href="#source-generate-py">generator</a> reuses the <a href="#source-generate_synthetic-py">FSL-DM dimensions</a>
+and the channel-specific lognormal purchase model. The number of employers is
+one per 20 customers, rounded down with a minimum of one. Each customer has a
+primary RUB account and an additional contract. Only funded, open current
+accounts and debit cards carry payments. The other contracts support
+ownership, guarantor and product queries.</p>
+<table>
+<thead>
+<tr>
+<th>Event category</th>
+<th style="text-align:right">Rows</th>
+<th>Interpretation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Payroll</td>
+<td style="text-align:right">24,000</td>
+<td>12 monthly salaries per customer, two linked postings each</td>
+</tr>
+<tr>
+<td>Peer transfers</td>
+<td style="text-align:right">2,400</td>
+<td>1,200 transfers within the retail population</td>
+</tr>
+<tr>
+<td>Household expenses</td>
+<td style="text-align:right">12,000</td>
+<td>One aggregated external bill per customer per month</td>
+</tr>
+<tr>
+<td>Purchases</td>
+<td style="text-align:right">18,600</td>
+<td>Individual purchases with channel preferences and seasonal volume</td>
+</tr>
+<tr>
+<td>Employer receipts</td>
+<td style="text-align:right">600</td>
+<td>Monthly external business receipts funding payroll</td>
+</tr>
+<tr>
+<td>Enquiries</td>
+<td style="text-align:right">2,400</td>
+<td>Nonfinancial contacts with no effect on balances</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td style="text-align:right"><strong>60,000</strong></td>
+<td><strong>57,600 postings and 2,400 contacts</strong></td>
+</tr>
+</tbody>
+</table>
+<p>Each person has a stable employer, base salary, spending propensity and channel
+preference. Pay varies with employer, month and individual hours. Employers
+have distinct paydays, midyear raises and December bonuses. Winter costs and
+occasional large bills create months of declining balances. Purchase amounts
+depend on income and channel. The USD scale of 1/80 is illustrative.</p>
+<p>These assumptions support dashboard testing. They have not been calibrated to a
+bank's history. The population consists of continuously employed customers,
+so monthly RUB activity is high by construction. External purchases and receipts
+have one leg inside this bank. Only payroll and P2P transfers have both legs
+inside it. This is a fixed reporting snapshot. The generator increases a
+starting reserve if needed to keep the simulated balance nonnegative, so avoid
+using opening balances as predictors of future activity in forecasting studies.</p>
+<h2 id="reference-operate-and-reproduce">Operate and reproduce</h2>
+<p>From this directory, the following commands use the dedicated
+<code>fsldm-analytics</code> project. PostgreSQL retains its data in the
+<code>fsldm-analytics_pgdata</code> Docker volume.</p>
+<pre><code class="language-bash">./manage.sh check
+./manage.sh backup
+./manage.sh stop
+./manage.sh start
+./manage.sh query &gt; .local/monthly-kpis.csv &lt;&lt;'SQL'
+COPY (SELECT * FROM fsl.v_monthly_kpi ORDER BY currency, month) TO STDOUT WITH CSV HEADER;
+SQL
+</code></pre>
+<p>The backup command creates a PostgreSQL custom-format dump in <code>.local/</code>.
+Restore into an empty database with <code>pg_restore --exit-on-error --no-owner --no-acl -d TARGET FILE.dump</code>.
+The dump omits role passwords and grants. Recreate reporting permissions
+separately when moving to another server. Keep <code>.local/</code> private and preserve
+the credentials alongside the volume. Deleting the volume destroys its copy
+of the database. Keep this checkout on the branch containing the Compose files.</p>
+<p>To generate a different scenario without touching the live snapshot, choose
+a separate directory. The CSV manifest records the seed, NumPy version, counts
+and file hashes. The loaded copy is available from <code>fsl.dataset</code>.</p>
+<pre><code class="language-bash">python3 generate.py --customers 1000 --events 60000 --seed 13 --out .local/alternative
+</code></pre>
+<p>For the first initialization of an empty instance, the same arguments except
+<code>--out</code> can be passed to <code>./manage.sh init</code>. The loader refuses to replace an
+existing <code>fsl</code> schema. The <a href="#source-validate-sql">validation checks</a> enforce the
+planned counts, owner shares, currency, dates, payroll, transfer legs,
+nonnegative running balances and agreement between reports and raw postings.
+A successful run ends with <code>PREPROD_OK</code>.</p>
+</section><section id="files"><h1>Included files</h1><details id="source-examples-sql"><summary>examples.sql</summary><pre><code>-- Run from fsldm/preprod with ./manage.sh query &lt; examples.sql
+-- Retail customer deposits by currency. Internal transfers cancel at the portfolio level.
+SELECT month, currency, active_customers, opening_balance, credits, debits,
+       closing_balance, payroll, household, purchases, purchase_count,
+       round(100 * net_flow / nullif(opening_balance,0), 2) AS balance_change_pct
+FROM fsl.v_monthly_kpi
+ORDER BY currency, month;
+
+-- Follow one customer, their employer and their primary account through the year.
+SELECT c.customer_no, p.display_name, employer.display_name AS employer, a.arrangement_no,
+       m.month, m.currency, m.salary, m.net_flow, m.closing_balance
+FROM fsl.customer c JOIN fsl.party p USING (party_id)
+JOIN fsl.party employer ON employer.party_id = c.employer_id
+JOIN fsl.arrangement a ON a.arrangement_id=c.primary_account_id
+JOIN fsl.v_monthly_balance m USING (arrangement_id)
+WHERE c.customer_no = &#x27;C0000001&#x27; ORDER BY m.month;
+
+-- Count each employer transfer once. The two event IDs let you inspect both legs.
+SELECT t.event_ts, t.sender_id AS employer, t.recipient_id AS employee,
+       t.amount, t.currency, t.debit_event_id, t.credit_event_id
+FROM fsl.v_transfers t
+WHERE kind=&#x27;PAYROLL&#x27; AND recipient_id=1
+ORDER BY t.event_ts;
+
+-- The calculated balance following each posting, in chronological order.
+SELECT s.event_ts, s.event_id, s.category, s.currency, s.direction, s.amount, s.balance_after
+FROM fsl.v_statement s JOIN fsl.customer c ON c.primary_account_id=s.arrangement_id
+WHERE c.customer_no=&#x27;C0000001&#x27; ORDER BY s.event_ts, s.event_id;
+
+-- Which customers had repeated months of declining balances?
+SELECT customer_no, currency, count(*) FILTER (WHERE net_flow &lt; 0) AS negative_months,
+       min(closing_balance) AS lowest_month_end, sum(net_flow) AS annual_net
+FROM fsl.v_customer_monthly
+WHERE currency=&#x27;RUB&#x27;
+GROUP BY customer_no, currency
+ORDER BY negative_months DESC, customer_no LIMIT 10;
+</code></pre></details><details id="source-compose-yaml"><summary>compose.yaml</summary><pre><code>name: fsldm-analytics
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: payments_preprod
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      TZ: UTC
+    ports:
+      - &quot;127.0.0.1:55432:5432&quot;
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ../sql/01_schema.sql:/work/sql/01_schema.sql:ro
+      - ../synthetic/copy_synthetic.sql:/work/synthetic/copy_synthetic.sql:ro
+      - ../synthetic/validate_synthetic.sql:/work/synthetic/validate_synthetic.sql:ro
+      - ./load.sql:/work/preprod/load.sql:ro
+      - ./reporting.sql:/work/preprod/reporting.sql:ro
+      - ./validate.sql:/work/preprod/validate.sql:ro
+      - ./.local/data:/work/preprod/data:ro
+    secrets: [admin, reader]
+    working_dir: /work/preprod
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -h 127.0.0.1 -U postgres -d payments_preprod&quot;]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:
+secrets:
+  admin:
+    file: ./.local/admin
+  reader:
+    file: ./.local/reader
+</code></pre></details><details id="source-generate-py"><summary>generate.py</summary><pre><code>&quot;&quot;&quot;Generate one seeded calendar year of linked, entirely synthetic payment histories.&quot;&quot;&quot;
+import argparse
+import calendar
+from collections import defaultdict
+import csv
+import datetime as dt
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / &quot;synthetic&quot;))
+import generate_synthetic as core  # noqa: E402
+
+YEAR = 2026
+MONTHS = range(1, 13)
+# Calendar weights apply to discretionary purchases, never payroll or account balances.
+SEASON = np.array([.88, .85, .96, .98, 1, .99, .95, 1, 1.07, 1.08, 1.17, 1.42])
+CODES, MIX, BASES = zip(*core.TXN_CHANNELS)
+
+
+def stamp(month, day, hour, minute=0, second=0):
+    return dt.datetime(YEAR, month, day, hour, minute, second, tzinfo=dt.timezone.utc).isoformat()
+
+
+def money(cents):
+    return f&quot;{cents // 100}.{cents % 100:02d}&quot;
+
+
+def generate(out, customers=1000, events=60000, seed=42):
+    &quot;&quot;&quot;IDs in the generated files follow the identity order used by the CSV loader.&quot;&quot;&quot;
+    if customers &lt; 2 or seed &lt; 0:
+        raise ValueError(&quot;Use at least two customers and a nonnegative seed&quot;)
+    employers = max(1, customers // 20)
+    scheduled = 36 * customers + 12 * employers + 2 * (events // 50) + events // 25
+    if events &lt;= scheduled:
+        raise ValueError(f&quot;Need more than {scheduled} events to include purchases after scheduled payments&quot;)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(seed)
+    dims = SimpleNamespace(out=out, persons=customers, orgs=employers, locations=customers)
+    counts = core.write_dimensions(dims, rng)
+    people = range(1, customers + 1)
+    firms = range(customers + 1, customers + employers + 1)
+    # A stable employer, spending propensity and digital preference connect the months.
+    jobs = rng.permutation(np.arange(customers) % employers + customers + 1)
+    pay = np.clip(rng.lognormal(np.log(70000), .43, customers), 30000, 300000)
+    pay = np.rint(pay / 100).astype(int) * 10000  # integer kopecks
+    burden = rng.uniform(.62, .94, customers)
+    preferred = rng.choice(3, size=customers, p=MIX)
+    activity = rng.lognormal(0, .63, customers) * (pay / 7000000) ** .25
+    profiles = [(i, f&quot;C{i:07d}&quot;, jobs[i-1], i, core.CHANNEL_ID[CODES[preferred[i-1]]],
+                 money(pay[i-1])) for i in people]
+    core.write_csv(out / &quot;customer.csv&quot;,
+                   [&quot;party_id&quot;, &quot;customer_no&quot;, &quot;employer_id&quot;, &quot;primary_account_id&quot;,
+                    &quot;preferred_channel_id&quot;, &quot;monthly_salary&quot;], profiles)
+
+    accounts, roles, reserves = [], [], []
+    secondary = {}
+
+    def add_account(owner, product, status, reserve=None, joint=None, guarantor=None):
+        aid = len(accounts) + 1
+        currency = core.PRODUCTS[product - 1][3]
+        opened = core.daterange(rng, dt.date(2023, 1, 1), dt.date(2025, 12, 31))
+        closed = dt.date(2026, 6, 30) if status == &quot;CLOSED&quot; else None
+        accounts.append((f&quot;40817{aid:015d}&quot;, product, currency, status, opened, closed))
+        roles.append((aid, owner, &quot;OWNER&quot;, 60 if joint else 100, opened, closed))
+        if joint:
+            roles.append((aid, joint, &quot;OWNER&quot;, 40, opened, closed))
+        if guarantor:
+            roles.append((aid, guarantor, &quot;GUARANTOR&quot;, None, opened, closed))
+        if reserve is not None:
+            reserves.append((aid, reserve))
+        return aid
+
+    # Primary RUB account IDs match the respective person or employer ID.
+    for i in people:
+        add_account(i, 1, &quot;OPEN&quot;, int(pay[i-1] * rng.uniform(.6, 2.2)))
+    base_payroll = np.zeros(employers, dtype=np.int64)
+    np.add.at(base_payroll, jobs - customers - 1, pay)
+    for i, payroll in zip(firms, base_payroll):
+        add_account(i, 1, &quot;OPEN&quot;, int(payroll))
+    for i in people:
+        product = int(rng.choice([2, 3, 4, 5, 6, 7, 8], p=[.12, .32, .12, .12, .07, .17, .08]))
+        status = str(rng.choice([&quot;OPEN&quot;, &quot;BLOCKED&quot;, &quot;CLOSED&quot;, &quot;PENDING&quot;], p=[.81, .06, .09, .04]))
+        other = (i - 1 + int(rng.integers(1, customers))) % customers + 1
+        joint = other if product in (1, 2, 7) and rng.random() &lt; .25 else None
+        guarantor = other if product in (5, 6) and rng.random() &lt; .3 else None
+        # Only funded, open current accounts and debit cards participate in payments.
+        funded = status == &quot;OPEN&quot; and product in (2, 3)
+        opening = int(rng.integers(30000, 100000)) * (1 if product == 2 else 100) if funded else None
+        aid = add_account(i, product, status, opening, joint, guarantor)
+        if funded:
+            secondary[i] = (aid, core.PRODUCTS[product - 1][3])
+    core.write_csv(out / &quot;arrangement.csv&quot;,
+                   [&quot;arrangement_no&quot;, &quot;product_id&quot;, &quot;currency&quot;, &quot;status&quot;, &quot;opened_on&quot;, &quot;closed_on&quot;], accounts)
+    core.write_csv(out / &quot;arrangement_party.csv&quot;,
+                   [&quot;arrangement_id&quot;, &quot;party_id&quot;, &quot;party_role&quot;, &quot;share_pct&quot;, &quot;valid_from&quot;, &quot;valid_to&quot;], roles)
+    counts.update(arrangement=len(accounts), arrangement_party=len(roles), customer=customers,
+                  opening=len(reserves))
+
+    # File order assigns the event IDs referenced by each transfer. Timestamps define
+    # business order. Amounts stay in integer minor units until CSV serialization.
+    postings = defaultdict(list)
+    rows = transfers = 0
+    with (out / &quot;event.csv&quot;).open(&quot;w&quot;, newline=&quot;&quot;) as ef, (out / &quot;transfer.csv&quot;).open(&quot;w&quot;, newline=&quot;&quot;) as tf:
+        writer, pairs = csv.writer(ef), csv.writer(tf)
+        writer.writerow([&quot;event_type&quot;, &quot;event_ts&quot;, &quot;arrangement_id&quot;, &quot;party_id&quot;, &quot;channel_id&quot;,
+                         &quot;amount&quot;, &quot;currency&quot;, &quot;direction&quot;, &quot;description&quot;])
+        pairs.writerow([&quot;debit_event_id&quot;, &quot;credit_event_id&quot;, &quot;kind&quot;])
+
+        def post(ts, owner, direction, cents, kind, channel=&quot;WEB&quot;, aid=None, currency=&quot;RUB&quot;):
+            nonlocal rows
+            rows += 1
+            postings[aid or owner].append((ts, cents if direction == &quot;C&quot; else -cents))
+            writer.writerow((&quot;TRANSACTION&quot;, ts, aid or owner, owner, core.CHANNEL_ID[channel],
+                             money(cents), currency, direction, kind))
+
+        def transfer(ts, sender, recipient, cents, kind, channel):
+            nonlocal transfers
+            post(ts, sender, &quot;D&quot;, cents, kind, channel)
+            post(ts, recipient, &quot;C&quot;, cents, kind, channel)
+            pairs.writerow((rows - 1, rows, kind))
+            transfers += 1
+
+        # Separate random stream so changing income assumptions leaves purchases intact.
+        flows = np.random.default_rng([seed, YEAR])
+        paydays = flows.integers(3, 8, employers)
+        raises = flows.uniform(.00, .095, employers)
+        bonuses = flows.uniform(.05, .32, employers)
+        employer_index = jobs - customers - 1
+        for month in MONTHS:
+            # Employer-wide shifts plus individual monthly variation in hours worked.
+            factor = flows.uniform(.98, 1.02, employers)
+            if month &gt;= 7:
+                factor += raises
+            if month == 12:
+                factor += bonuses
+            salaries = np.rint(pay * factor[employer_index] * flows.uniform(.95, 1.05, customers)).astype(int)
+            payrolls = np.zeros(employers, dtype=np.int64)
+            np.add.at(payrolls, employer_index, salaries)
+            dates = []
+            for firm, payday, payroll in zip(firms, paydays, payrolls):
+                day = dt.date(YEAR, month, int(payday))
+                while day.weekday() &gt; 4:
+                    day += dt.timedelta(days=1)
+                dates.append(day.day)
+                post(stamp(month, 1, 7), firm, &quot;C&quot;, int(payroll * rng.uniform(1.01, 1.08)), &quot;RECEIPTS&quot;)
+            for i in people:
+                day = dates[employer_index[i-1]]
+                transfer(stamp(month, day, 9, i % 60, i // 60 % 60),
+                         int(jobs[i-1]), i, int(salaries[i-1]), &quot;PAYROLL&quot;, &quot;WEB&quot;)
+                # One aggregate bill covers recurring living costs. Some months also
+                # include an irregular large expense, especially during the holidays.
+                winter = 1.06 if month in (1, 2, 11, 12) else 1.0
+                extra = flows.uniform(.18, .48) if flows.random() &lt; (.24 if month == 12 else .09) else 0
+                share = burden[i-1] * winter * rng.uniform(.88, 1.12) + extra
+                costs = int(pay[i-1] * min(share, 1.32))
+                post(stamp(month, 10 + i % 7, 11, i % 60), i, &quot;D&quot;, costs, &quot;HOUSEHOLD&quot;, &quot;APP&quot;)
+
+        def random_time(month):
+            day = int(rng.integers(1, calendar.monthrange(YEAR, month)[1] + 1))
+            hour = int(rng.triangular(5, 18, 24))
+            return stamp(month, day, hour, int(rng.integers(60)), int(rng.integers(60)))
+
+        for _ in range(events // 50):
+            sender = int(rng.integers(1, customers + 1))
+            recipient = (sender - 1 + int(rng.integers(1, customers))) % customers + 1
+            cents = int(np.clip(rng.lognormal(np.log(1000), .7), 100, 5000)) * 100
+            transfer(random_time(int(rng.integers(1, 13))), sender, recipient, cents, &quot;P2P&quot;, &quot;APP&quot;)
+
+        for _ in range(events // 25):
+            rows += 1
+            writer.writerow((&quot;CONTACT&quot;, random_time(int(rng.integers(1, 13))), None,
+                             int(rng.integers(1, customers + 1)), int(rng.integers(4, 7)),
+                             None, None, None, &quot;ENQUIRY&quot;))
+
+        n = events - rows
+        buyers = rng.choice(customers, n, p=activity / activity.sum())
+        months = rng.choice(list(MONTHS), n, p=SEASON / SEASON.sum())
+        channels = np.where(rng.random(n) &lt; .55, preferred[buyers], rng.choice(3, n, p=MIX))
+        # The benchmark&#x27;s lognormal law applies to purchases only. Scale by income.
+        scale = np.asarray(BASES)[channels] * (pay[buyers] / 7000000) ** .35
+        amounts = rng.lognormal(np.log(scale), core.SIGMA)
+        for buyer, month, channel, amount in zip(buyers, months, channels, amounts):
+            i = int(buyer) + 1
+            aid, ccy = secondary[i] if i in secondary and rng.random() &lt; .4 else (i, &quot;RUB&quot;)
+            cents = max(1, round(float(amount) * 100 * (core.USD_SCALE if ccy == &quot;USD&quot; else 1)))
+            post(random_time(int(month)), i, &quot;D&quot;, cents, &quot;PURCHASE&quot;, CODES[channel], aid, ccy)
+    # Unusual seeds can put large bills or payments before the next salary.
+    # Increase only insufficient starting reserves. Never insert balancing events.
+    opening = []
+    for aid, initial in reserves:
+        balance = int(initial)
+        shortfall = 0
+        for _, change in sorted(postings[aid], key=lambda item: item[0]):
+            balance += change
+            shortfall = max(shortfall, -balance)
+        opening.append((aid, money(initial + shortfall)))
+    core.write_csv(out / &quot;opening.csv&quot;, [&quot;arrangement_id&quot;, &quot;opening_balance&quot;], opening)
+    counts.update(event=rows, transfer=transfers)
+    manifest = {&quot;year&quot;: YEAR, &quot;seed&quot;: seed, &quot;numpy&quot;: np.__version__, &quot;counts&quot;: counts,
+                &quot;sha256&quot;: {name: core.sha256_file(out / (name + &quot;.csv&quot;)) for name in counts}}
+    (out / &quot;manifest.json&quot;).write_text(json.dumps(manifest, indent=2) + &quot;\n&quot;)
+    return manifest
+
+
+if __name__ == &quot;__main__&quot;:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(&quot;--out&quot;, type=Path, default=Path(&quot;.local/data&quot;))
+    parser.add_argument(&quot;--customers&quot;, type=int, default=1000)
+    parser.add_argument(&quot;--events&quot;, type=int, default=60000)
+    parser.add_argument(&quot;--seed&quot;, type=int, default=42)
+    args = parser.parse_args()
+    print(generate(args.out, args.customers, args.events, args.seed)[&quot;counts&quot;])
+</code></pre></details><details id="source-load-sql"><summary>load.sql</summary><pre><code>-- Run with psql -1 -v ON_ERROR_STOP=1 in a fresh, dedicated database.
+\set ON_ERROR_STOP on
+SET LOCAL timezone = &#x27;UTC&#x27;;
+SELECT pg_advisory_xact_lock(621027);
+DO $$
+BEGIN
+    IF current_database() &lt;&gt; &#x27;payments_preprod&#x27; OR to_regnamespace(&#x27;fsl&#x27;) IS NOT NULL THEN
+        RAISE EXCEPTION &#x27;Requires an empty payments_preprod database with no fsl schema&#x27;;
+    END IF;
+END $$;
+\ir ../sql/01_schema.sql
+\ir ../synthetic/copy_synthetic.sql
+
+CREATE TABLE fsl.customer (
+    party_id bigint PRIMARY KEY REFERENCES fsl.party,
+    customer_no text UNIQUE NOT NULL,
+    employer_id bigint NOT NULL REFERENCES fsl.organization,
+    primary_account_id bigint UNIQUE NOT NULL REFERENCES fsl.arrangement,
+    preferred_channel_id bigint NOT NULL REFERENCES fsl.channel,
+    monthly_salary numeric(18,2) NOT NULL CHECK (monthly_salary &gt; 0)
+);
+CREATE TABLE fsl.opening (
+    arrangement_id bigint PRIMARY KEY REFERENCES fsl.arrangement,
+    opening_balance numeric(18,2) NOT NULL CHECK (opening_balance &gt;= 0)
+);
+CREATE TABLE fsl.transfer (
+    debit_event_id bigint PRIMARY KEY REFERENCES fsl.event,
+    credit_event_id bigint UNIQUE NOT NULL REFERENCES fsl.event,
+    kind text NOT NULL CHECK (kind IN (&#x27;P2P&#x27;, &#x27;PAYROLL&#x27;)),
+    CHECK (debit_event_id &lt;&gt; credit_event_id)
+);
+\copy fsl.customer FROM &#x27;data/customer.csv&#x27; WITH (FORMAT csv, HEADER MATCH)
+\copy fsl.opening FROM &#x27;data/opening.csv&#x27; WITH (FORMAT csv, HEADER MATCH)
+\copy fsl.transfer FROM &#x27;data/transfer.csv&#x27; WITH (FORMAT csv, HEADER MATCH)
+
+-- Source dates predate the first account and the reporting window.
+ALTER TABLE fsl.party DISABLE TRIGGER trg_party_updated;
+UPDATE fsl.party SET created_at=&#x27;2023-01-01 00:00+00&#x27;, updated_at=&#x27;2023-01-01 00:00+00&#x27;;
+ALTER TABLE fsl.party ENABLE TRIGGER trg_party_updated;
+UPDATE fsl.party_location work
+SET location_id = office.location_id
+FROM fsl.customer c JOIN fsl.party_location office
+ON office.party_id = c.employer_id AND office.location_type = &#x27;REGISTERED&#x27;
+WHERE work.party_id = c.party_id AND work.location_type = &#x27;WORK&#x27;;
+
+CREATE TABLE fsl.dataset (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    manifest jsonb NOT NULL,
+    loaded_at timestamptz NOT NULL DEFAULT now()
+);
+\set metadata `cat data/manifest.json`
+INSERT INTO fsl.dataset(manifest) VALUES (:&#x27;metadata&#x27;::jsonb);
+CREATE INDEX ix_event_ts ON fsl.event(event_ts);
+CREATE INDEX ix_customer_employer ON fsl.customer(employer_id);
+\ir reporting.sql
+-- The native database owner can update statistics for its own tables.
+ANALYZE fsl.party, fsl.organization, fsl.location, fsl.party_location,
+        fsl.product, fsl.product_feature, fsl.channel, fsl.campaign,
+        fsl.campaign_party, fsl.arrangement, fsl.arrangement_party, fsl.event,
+        fsl.customer, fsl.opening, fsl.transfer, fsl.dataset;
+\ir validate.sql
+
+-- Native installs provision both roles as an administrator before loading.
+-- Calling psql as the database owner then requires no role-creation privileges.
+\if :{?reader_precreated}
+    \echo Using the pre-created analytics role.
+\else
+    \set reader_password `cat /run/secrets/reader`
+    CREATE ROLE analytics LOGIN PASSWORD :&#x27;reader_password&#x27;;
+    \unset reader_password
+    ALTER ROLE analytics SET search_path = fsl, public;
+    ALTER ROLE analytics SET default_transaction_read_only = on;
+\endif
+GRANT CONNECT ON DATABASE payments_preprod TO analytics;
+GRANT USAGE ON SCHEMA fsl TO analytics;
+GRANT SELECT ON ALL TABLES IN SCHEMA fsl TO analytics;
+</code></pre></details><details id="source-01_schema-sql"><summary>../sql/01_schema.sql</summary><pre><code>-- ============================================================================
+-- FSL-DM core subset for PostgreSQL
+-- A compact implementation of the public FSL-DM (Financial Services Logical
+-- Data Model) conceptual model: PARTY, LOCATION, EVENT, ARRANGEMENT, FEATURES,
+-- CAMPAIGN, PRODUCT, ORGANIZATION, CHANNEL (3NF, surrogate keys, FKs).
+--
+-- Scope note: this is a core subset inspired by the public conceptual FSL-DM
+-- view, NOT Teradata&#x27;s licensed 400+ subject-area model.
+--
+-- Run:  psql -v ON_ERROR_STOP=1 -f sql/01_schema.sql
+-- ============================================================================
+
+DROP SCHEMA IF EXISTS fsl CASCADE;
+CREATE SCHEMA fsl;
+
+-- ---------------------------------------------------------------------------
+-- PARTY — a person or an organisation of interest to the bank (FSL-DM PARTY)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.party (
+    party_id      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    party_type    text NOT NULL CHECK (party_type IN (&#x27;PERSON&#x27;, &#x27;ORGANIZATION&#x27;)),
+    display_name  text NOT NULL,
+    birth_date    date,
+    created_at    timestamptz NOT NULL DEFAULT now(),
+    updated_at    timestamptz NOT NULL DEFAULT now(),
+    CHECK (party_type &lt;&gt; &#x27;PERSON&#x27; OR birth_date IS NULL OR birth_date &gt; date &#x27;1900-01-01&#x27;)
+);
+COMMENT ON TABLE  fsl.party IS &#x27;Party: person or organisation of interest (FSL-DM PARTY).&#x27;;
+COMMENT ON COLUMN fsl.party.party_type IS &#x27;PERSON | ORGANIZATION&#x27;;
+
+CREATE OR REPLACE FUNCTION fsl.set_updated_at() RETURNS trigger AS $$
+BEGIN
+    NEW.updated_at := now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_party_updated
+    BEFORE UPDATE ON fsl.party
+    FOR EACH ROW EXECUTE FUNCTION fsl.set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- ORGANIZATION — subtype of PARTY (legal form, industry, registration no)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.organization (
+    party_id        bigint PRIMARY KEY REFERENCES fsl.party(party_id) ON DELETE CASCADE,
+    legal_form      text,
+    industry_code   text,
+    registration_no text UNIQUE,
+    parent_party_id bigint REFERENCES fsl.organization(party_id)
+);
+COMMENT ON TABLE fsl.organization IS &#x27;Organization subtype of PARTY (FSL-DM ORGANIZATION).&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- LOCATION — geographic address (FSL-DM LOCATION)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.location (
+    location_id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    country_code   char(2) NOT NULL,
+    region         text,
+    city           text,
+    street_address text,
+    postal_code    text,
+    latitude       numeric(9, 6),
+    longitude      numeric(9, 6)
+);
+COMMENT ON TABLE fsl.location IS &#x27;Geographic location/address (FSL-DM LOCATION).&#x27;;
+
+-- PARTY &lt;-&gt; LOCATION, many-to-many with role and validity period
+CREATE TABLE fsl.party_location (
+    party_location_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    party_id          bigint NOT NULL REFERENCES fsl.party(party_id) ON DELETE CASCADE,
+    location_id       bigint NOT NULL REFERENCES fsl.location(location_id),
+    location_type     text NOT NULL CHECK (location_type IN (&#x27;HOME&#x27;, &#x27;WORK&#x27;, &#x27;REGISTERED&#x27;, &#x27;MAILING&#x27;)),
+    is_primary        boolean NOT NULL DEFAULT false,
+    valid_from        date NOT NULL DEFAULT current_date,
+    valid_to          date,
+    CHECK (valid_to IS NULL OR valid_to &gt; valid_from),
+    UNIQUE (party_id, location_type, valid_from)
+);
+COMMENT ON TABLE fsl.party_location IS &#x27;Party-to-location role with validity (SCD-like).&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- PRODUCT — product catalogue (FSL-DM PRODUCT)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.product (
+    product_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    product_code text NOT NULL UNIQUE,
+    product_name text NOT NULL,
+    product_type text NOT NULL CHECK (product_type IN (&#x27;ACCOUNT&#x27;, &#x27;CARD&#x27;, &#x27;LOAN&#x27;, &#x27;DEPOSIT&#x27;, &#x27;INSURANCE&#x27;)),
+    currency     char(3) NOT NULL DEFAULT &#x27;RUB&#x27;,
+    is_active    boolean NOT NULL DEFAULT true
+);
+COMMENT ON TABLE fsl.product IS &#x27;Product catalogue entry (FSL-DM PRODUCT).&#x27;;
+
+-- FEATURES — product features/attributes with validity (FSL-DM FEATURES)
+CREATE TABLE fsl.product_feature (
+    feature_id    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    product_id    bigint NOT NULL REFERENCES fsl.product(product_id) ON DELETE CASCADE,
+    feature_code  text NOT NULL,
+    feature_value text,
+    valid_from    date NOT NULL DEFAULT current_date,
+    valid_to      date,
+    UNIQUE (product_id, feature_code, valid_from),
+    CHECK (valid_to IS NULL OR valid_to &gt; valid_from)
+);
+COMMENT ON TABLE fsl.product_feature IS &#x27;Product features (FSL-DM FEATURES).&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- CHANNEL — channel through which a party or event interacts (ATM, kiosk, ...)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.channel (
+    channel_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    channel_code text NOT NULL UNIQUE,
+    channel_name text NOT NULL
+);
+COMMENT ON TABLE fsl.channel IS &#x27;Interaction channel (FSL-DM CHANNEL).&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- CAMPAIGN — marketing campaign; campaign_member links parties to campaigns
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.campaign (
+    campaign_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    campaign_code text NOT NULL UNIQUE,
+    campaign_name text NOT NULL,
+    channel_id    bigint REFERENCES fsl.channel(channel_id),
+    start_date    date NOT NULL,
+    end_date      date,
+    CHECK (end_date IS NULL OR end_date &gt;= start_date)
+);
+COMMENT ON TABLE fsl.campaign IS &#x27;Marketing campaign (FSL-DM CAMPAIGN).&#x27;;
+
+CREATE TABLE fsl.campaign_party (
+    campaign_id   bigint NOT NULL REFERENCES fsl.campaign(campaign_id) ON DELETE CASCADE,
+    party_id      bigint NOT NULL REFERENCES fsl.party(party_id) ON DELETE CASCADE,
+    response_code text,
+    responded_at  timestamptz,
+    PRIMARY KEY (campaign_id, party_id)
+);
+
+-- ---------------------------------------------------------------------------
+-- ARRANGEMENT — account / contract (FSL-DM ARRANGEMENT &quot;Accounts, etc.&quot;)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.arrangement (
+    arrangement_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    arrangement_no text NOT NULL UNIQUE,
+    product_id     bigint NOT NULL REFERENCES fsl.product(product_id),
+    currency       char(3) NOT NULL DEFAULT &#x27;RUB&#x27;,
+    status         text NOT NULL CHECK (status IN (&#x27;OPEN&#x27;, &#x27;CLOSED&#x27;, &#x27;BLOCKED&#x27;, &#x27;PENDING&#x27;)),
+    opened_on      date NOT NULL DEFAULT current_date,
+    closed_on      date,
+    CHECK (closed_on IS NULL OR closed_on &gt;= opened_on)
+);
+COMMENT ON TABLE fsl.arrangement IS &#x27;Account/contract arrangement (FSL-DM ARRANGEMENT).&#x27;;
+
+-- ARRANGEMENT &lt;-&gt; PARTY roles with validity and ownership share
+CREATE TABLE fsl.arrangement_party (
+    arrangement_party_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    arrangement_id      bigint NOT NULL REFERENCES fsl.arrangement(arrangement_id) ON DELETE CASCADE,
+    party_id            bigint NOT NULL REFERENCES fsl.party(party_id),
+    party_role          text NOT NULL CHECK (party_role IN (&#x27;OWNER&#x27;, &#x27;CO_HOLDER&#x27;, &#x27;BENEFICIARY&#x27;, &#x27;GUARANTOR&#x27;)),
+    share_pct           numeric(5, 2) CHECK (share_pct IS NULL OR (share_pct &gt;= 0 AND share_pct &lt;= 100)),
+    valid_from          date NOT NULL DEFAULT current_date,
+    valid_to            date,
+    CHECK (valid_to IS NULL OR valid_to &gt; valid_from),
+    UNIQUE (arrangement_id, party_id, party_role, valid_from)
+);
+COMMENT ON TABLE fsl.arrangement_party IS &#x27;Party roles on an arrangement with validity.&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- EVENT — transactions and contacts (FSL-DM EVENT &quot;Contact/TXN, etc.&quot;)
+-- ---------------------------------------------------------------------------
+CREATE TABLE fsl.event (
+    event_id       bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_type     text NOT NULL CHECK (event_type IN (&#x27;TRANSACTION&#x27;, &#x27;CONTACT&#x27;)),
+    event_ts       timestamptz NOT NULL DEFAULT now(),
+    arrangement_id bigint REFERENCES fsl.arrangement(arrangement_id),
+    party_id       bigint REFERENCES fsl.party(party_id),
+    channel_id     bigint REFERENCES fsl.channel(channel_id),
+    amount         numeric(18, 2) CHECK (amount IS NULL OR amount &gt; 0),
+    currency       char(3),
+    direction      char(1) CHECK (direction IS NULL OR direction IN (&#x27;D&#x27;, &#x27;C&#x27;)),
+    description    text,
+    CHECK (event_type &lt;&gt; &#x27;TRANSACTION&#x27; OR (amount IS NOT NULL AND currency IS NOT NULL))
+);
+COMMENT ON TABLE fsl.event IS &#x27;Transaction or contact event (FSL-DM EVENT).&#x27;;
+
+-- ---------------------------------------------------------------------------
+-- Indexes for the common access paths
+-- ---------------------------------------------------------------------------
+CREATE INDEX ix_event_arrangement_ts ON fsl.event (arrangement_id, event_ts DESC);
+CREATE INDEX ix_event_party_ts       ON fsl.event (party_id, event_ts DESC);
+CREATE INDEX ix_event_channel_ts     ON fsl.event (channel_id, event_ts DESC);
+CREATE INDEX ix_arrp_party           ON fsl.arrangement_party (party_id);
+CREATE INDEX ix_party_location_party ON fsl.party_location (party_id);
+
+-- ---------------------------------------------------------------------------
+-- Convenience views
+-- ---------------------------------------------------------------------------
+CREATE VIEW fsl.v_arrangement_party AS
+SELECT a.arrangement_id, a.arrangement_no, p.product_name, a.status,
+       a.currency, a.opened_on, a.closed_on,
+       ap.party_id, pr.party_type, pr.display_name, ap.party_role, ap.share_pct
+FROM fsl.arrangement a
+JOIN fsl.product p ON p.product_id = a.product_id
+JOIN fsl.arrangement_party ap ON ap.arrangement_id = a.arrangement_id
+JOIN fsl.party pr ON pr.party_id = ap.party_id;
+
+-- Roll-up per party. Arrangement roles and events are aggregated in separate
+-- CTEs before joining: joining both detail sets to party in one query would
+-- multiply event rows by the number of arrangements (fan-out).
+-- Roles are counted on the reporting date (current_date); totals are kept per
+-- currency, never summed across currencies.
+CREATE VIEW fsl.v_party_360 AS
+WITH active_roles AS (
+    SELECT ap.party_id, ap.arrangement_id
+    FROM fsl.arrangement_party ap
+    WHERE ap.valid_from &lt;= current_date
+      AND (ap.valid_to IS NULL OR ap.valid_to &gt;= current_date)
+),
+arr AS (
+    SELECT party_id, count(DISTINCT arrangement_id) AS arrangement_count
+    FROM active_roles
+    GROUP BY party_id
+),
+ev AS (
+    SELECT party_id,
+           count(*) AS event_count,
+           count(*) FILTER (WHERE event_type = &#x27;TRANSACTION&#x27;) AS transaction_count
+    FROM fsl.event
+    WHERE party_id IS NOT NULL
+    GROUP BY party_id
+),
+tx AS (
+    SELECT party_id, currency,
+           coalesce(sum(amount) FILTER (WHERE direction = &#x27;D&#x27;), 0) AS debit,
+           coalesce(sum(amount) FILTER (WHERE direction = &#x27;C&#x27;), 0) AS credit
+    FROM fsl.event
+    WHERE event_type = &#x27;TRANSACTION&#x27; AND party_id IS NOT NULL
+    GROUP BY party_id, currency
+),
+tx_by_ccy AS (
+    SELECT party_id,
+           jsonb_object_agg(currency, debit)  AS debit_by_currency,
+           jsonb_object_agg(currency, credit) AS credit_by_currency
+    FROM tx
+    GROUP BY party_id
+)
+SELECT pr.party_id, pr.party_type, pr.display_name,
+       coalesce(arr.arrangement_count, 0) AS arrangement_count,
+       coalesce(ev.event_count, 0)        AS event_count,
+       coalesce(ev.transaction_count, 0)  AS transaction_count,
+       coalesce(tx_by_ccy.debit_by_currency, &#x27;{}&#x27;::jsonb)  AS debit_by_currency,
+       coalesce(tx_by_ccy.credit_by_currency, &#x27;{}&#x27;::jsonb) AS credit_by_currency
+FROM fsl.party pr
+LEFT JOIN arr       ON arr.party_id = pr.party_id
+LEFT JOIN ev        ON ev.party_id = pr.party_id
+LEFT JOIN tx_by_ccy ON tx_by_ccy.party_id = pr.party_id;
+
+CREATE VIEW fsl.v_daily_transactions AS
+SELECT date_trunc(&#x27;day&#x27;, e.event_ts)::date AS event_date,
+       c.channel_code,
+       e.currency,
+       e.direction,
+       count(*)      AS transaction_count,
+       sum(e.amount) AS transaction_amount
+FROM fsl.event e
+LEFT JOIN fsl.channel c ON c.channel_id = e.channel_id
+WHERE e.event_type = &#x27;TRANSACTION&#x27;
+GROUP BY 1, 2, 3, 4;
+</code></pre></details><details id="source-reporting-sql"><summary>reporting.sql</summary><pre><code>-- Each internal movement appears once here. Each account sees only its own leg.
+CREATE VIEW fsl.v_transfers AS
+SELECT t.debit_event_id AS transfer_id, t.kind, d.event_ts, d.amount, d.currency,
+       d.party_id AS sender_id, c.party_id AS recipient_id,
+       d.arrangement_id AS sender_account_id, c.arrangement_id AS recipient_account_id,
+       t.debit_event_id, t.credit_event_id
+FROM fsl.transfer t JOIN fsl.event d ON d.event_id=t.debit_event_id
+JOIN fsl.event c ON c.event_id=t.credit_event_id;
+
+CREATE VIEW fsl.v_statement AS
+SELECT e.event_id, e.event_ts, e.party_id, e.arrangement_id, e.description AS category,
+       e.direction, e.currency, e.amount, e.channel_id,
+       o.opening_balance + sum(CASE e.direction WHEN &#x27;C&#x27; THEN e.amount ELSE -e.amount END)
+         OVER (PARTITION BY e.arrangement_id ORDER BY e.event_ts, e.event_id
+               ROWS UNBOUNDED PRECEDING) AS balance_after
+FROM fsl.event e JOIN fsl.opening o USING (arrangement_id)
+WHERE e.event_type = &#x27;TRANSACTION&#x27;;
+
+-- One row per funded account and calendar month, including inactive months.
+-- Aggregate before joining ownership roles to avoid duplicating joint balances.
+CREATE VIEW fsl.v_monthly_balance AS
+WITH months AS (
+    SELECT make_date(2026, m, 1) AS month FROM generate_series(1,12) m
+), flow AS (
+    SELECT arrangement_id, date_trunc(&#x27;month&#x27;,event_ts AT TIME ZONE &#x27;UTC&#x27;)::date AS month,
+           count(*) AS transactions,
+           sum(amount) FILTER (WHERE direction=&#x27;C&#x27;) AS credits,
+           sum(amount) FILTER (WHERE direction=&#x27;D&#x27;) AS debits,
+           sum(amount) FILTER (WHERE description=&#x27;PAYROLL&#x27; AND direction=&#x27;C&#x27;) AS salary,
+           sum(amount) FILTER (WHERE description=&#x27;HOUSEHOLD&#x27;) AS household,
+           sum(amount) FILTER (WHERE description=&#x27;PURCHASE&#x27;) AS purchases,
+           count(*) FILTER (WHERE description=&#x27;PURCHASE&#x27;) AS purchase_count
+    FROM fsl.event WHERE event_type=&#x27;TRANSACTION&#x27; GROUP BY 1,2
+), activity AS (
+    SELECT o.arrangement_id, a.currency, m.month, o.opening_balance AS initial,
+           coalesce(f.transactions,0) AS transactions, coalesce(f.credits,0) AS credits,
+           coalesce(f.debits,0) AS debits, coalesce(f.salary,0) AS salary,
+           coalesce(f.household,0) AS household, coalesce(f.purchases,0) AS purchases,
+           coalesce(f.purchase_count,0) AS purchase_count
+    FROM fsl.opening o JOIN fsl.arrangement a USING (arrangement_id)
+    CROSS JOIN months m LEFT JOIN flow f ON f.arrangement_id=o.arrangement_id AND f.month=m.month
+), balances AS (
+    SELECT *, initial + sum(credits-debits) OVER
+        (PARTITION BY arrangement_id ORDER BY month ROWS UNBOUNDED PRECEDING) AS closing_balance
+    FROM activity
+)
+SELECT month, arrangement_id, currency, closing_balance-credits+debits AS opening_balance,
+       credits, debits, credits-debits AS net_flow, closing_balance, transactions,
+       salary, household, purchases, purchase_count
+FROM balances;
+
+-- Report each funded retail account exactly once, under its majority owner.
+-- This is an attribution convention, not a division of joint property.
+CREATE VIEW fsl.v_customer_monthly AS
+SELECT c.party_id, c.customer_no, c.employer_id, b.month, b.currency,
+       sum(b.opening_balance) AS opening_balance, sum(b.credits) AS credits,
+       sum(b.debits) AS debits, sum(b.net_flow) AS net_flow, sum(b.closing_balance) AS closing_balance,
+       sum(b.transactions) AS transactions, sum(b.salary) AS salary,
+       sum(b.household) AS household, sum(b.purchases) AS purchases, sum(b.purchase_count) AS purchase_count
+FROM fsl.v_monthly_balance b
+JOIN fsl.arrangement_party ap ON ap.arrangement_id=b.arrangement_id AND ap.party_role=&#x27;OWNER&#x27;
+    AND ap.share_pct &gt; 50 AND ap.valid_from &lt;= b.month AND (ap.valid_to IS NULL OR ap.valid_to &gt;= b.month)
+JOIN fsl.customer c ON c.party_id=ap.party_id
+GROUP BY c.party_id, c.customer_no, c.employer_id, b.month, b.currency;
+
+CREATE VIEW fsl.v_monthly_kpi AS
+SELECT month, currency, count(*) AS customers,
+       count(*) FILTER (WHERE transactions&gt;0) AS active_customers,
+       sum(opening_balance) AS opening_balance, sum(credits) AS credits, sum(debits) AS debits,
+       sum(net_flow) AS net_flow, sum(closing_balance) AS closing_balance,
+       sum(salary) AS payroll, sum(household) AS household, sum(purchases) AS purchases,
+       sum(purchase_count) AS purchase_count,
+       round(sum(purchases)/nullif(sum(purchase_count),0),2) AS mean_purchase
+FROM fsl.v_customer_monthly GROUP BY month, currency;
+</code></pre></details><details id="source-validate-sql"><summary>validate.sql</summary><pre><code>\set ON_ERROR_STOP on
+\ir ../synthetic/validate_synthetic.sql
+
+DO $$
+DECLARE
+    spec jsonb;
+    item record;
+    n bigint;
+BEGIN
+    SELECT manifest INTO STRICT spec FROM fsl.dataset;
+    FOR item IN SELECT * FROM jsonb_each_text(spec-&gt;&#x27;counts&#x27;) LOOP
+        EXECUTE format(&#x27;SELECT count(*) FROM fsl.%I&#x27;, item.key) INTO n;
+        IF n &lt;&gt; item.value::bigint THEN
+            RAISE EXCEPTION &#x27;Count mismatch for % expected %, loaded %&#x27;,item.key,item.value,n;
+        END IF;
+    END LOOP;
+
+    IF EXISTS (
+        SELECT 1 FROM fsl.customer c JOIN fsl.party p USING (party_id)
+        JOIN fsl.arrangement a ON a.arrangement_id=c.primary_account_id
+        WHERE p.party_type &lt;&gt; &#x27;PERSON&#x27; OR a.status &lt;&gt; &#x27;OPEN&#x27; OR a.currency &lt;&gt; &#x27;RUB&#x27;
+           OR NOT EXISTS (SELECT FROM fsl.arrangement_party ap WHERE ap.arrangement_id=a.arrangement_id
+                          AND ap.party_id=c.party_id AND ap.party_role=&#x27;OWNER&#x27; AND share_pct=100)
+    ) THEN RAISE EXCEPTION &#x27;Customer primary account mismatch&#x27;; END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM fsl.arrangement a JOIN fsl.product p USING (product_id)
+        LEFT JOIN fsl.opening o USING (arrangement_id)
+        WHERE a.currency&lt;&gt;p.currency OR (a.status=&#x27;CLOSED&#x27;)&lt;&gt;(a.closed_on IS NOT NULL)
+           OR (o.arrangement_id IS NOT NULL AND (a.status&lt;&gt;&#x27;OPEN&#x27; OR p.product_code NOT IN
+               (&#x27;CUR_ACC_RUB&#x27;,&#x27;CUR_ACC_USD&#x27;,&#x27;DEBIT_CARD&#x27;) OR a.opened_on &gt; date &#x27;2026-01-01&#x27;
+               OR NOT EXISTS (SELECT FROM fsl.arrangement_party ap WHERE ap.arrangement_id=a.arrangement_id
+                   AND ap.party_role=&#x27;OWNER&#x27; AND ap.share_pct&gt;50 AND ap.valid_from &lt;= date &#x27;2026-01-01&#x27;
+                   AND (ap.valid_to IS NULL OR ap.valid_to &gt;= date &#x27;2026-12-31&#x27;))))
+    ) THEN RAISE EXCEPTION &#x27;Ineligible funded account or invalid contract&#x27;; END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM fsl.event e LEFT JOIN fsl.arrangement a USING (arrangement_id)
+        LEFT JOIN fsl.opening o USING (arrangement_id)
+        WHERE e.event_ts &lt; &#x27;2026-01-01 00:00+00&#x27; OR e.event_ts &gt;= &#x27;2027-01-01 00:00+00&#x27;
+           OR e.party_id IS NULL OR e.channel_id IS NULL OR e.description IS NULL
+           OR (e.event_type=&#x27;CONTACT&#x27; AND (e.arrangement_id IS NOT NULL OR e.description &lt;&gt; &#x27;ENQUIRY&#x27;))
+           OR (e.event_type=&#x27;TRANSACTION&#x27; AND (o.arrangement_id IS NULL OR a.currency&lt;&gt;e.currency
+               OR e.description NOT IN (&#x27;PAYROLL&#x27;,&#x27;P2P&#x27;,&#x27;PURCHASE&#x27;,&#x27;RECEIPTS&#x27;,&#x27;HOUSEHOLD&#x27;)
+               OR (e.description IN (&#x27;PURCHASE&#x27;,&#x27;HOUSEHOLD&#x27;) AND e.direction &lt;&gt; &#x27;D&#x27;)
+               OR (e.description=&#x27;RECEIPTS&#x27; AND e.direction &lt;&gt; &#x27;C&#x27;)
+               OR NOT EXISTS (SELECT FROM fsl.arrangement_party ap
+                   WHERE ap.arrangement_id=e.arrangement_id AND ap.party_id=e.party_id
+                   AND ap.party_role=&#x27;OWNER&#x27; AND (e.event_ts AT TIME ZONE &#x27;UTC&#x27;)::date
+                     BETWEEN ap.valid_from AND coalesce(ap.valid_to, &#x27;infinity&#x27;::date))))
+    ) THEN RAISE EXCEPTION &#x27;Event date, account, currency or ownership mismatch&#x27;; END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM fsl.transfer t JOIN fsl.event d ON d.event_id=t.debit_event_id
+        JOIN fsl.event c ON c.event_id=t.credit_event_id
+        WHERE d.direction IS DISTINCT FROM &#x27;D&#x27; OR c.direction IS DISTINCT FROM &#x27;C&#x27;
+           OR d.currency&lt;&gt;c.currency OR d.event_ts&lt;&gt;c.event_ts OR d.amount&lt;&gt;c.amount
+           OR d.party_id=c.party_id OR d.arrangement_id=c.arrangement_id
+           OR d.description&lt;&gt;t.kind OR c.description&lt;&gt;t.kind OR d.channel_id&lt;&gt;c.channel_id
+           OR (t.kind=&#x27;PAYROLL&#x27; AND NOT EXISTS
+               (SELECT FROM fsl.customer WHERE party_id=c.party_id AND employer_id=d.party_id
+                AND primary_account_id=c.arrangement_id))
+    ) OR (SELECT count(*) FROM fsl.event WHERE description IN (&#x27;P2P&#x27;,&#x27;PAYROLL&#x27;))
+          &lt;&gt; 2*(SELECT count(*) FROM fsl.transfer)
+    THEN RAISE EXCEPTION &#x27;Unpaired or inconsistent transfer&#x27;; END IF;
+
+    IF EXISTS (SELECT FROM fsl.v_statement WHERE balance_after &lt; 0)
+    THEN RAISE EXCEPTION &#x27;Overdrawn account&#x27;; END IF;
+
+    IF EXISTS (
+        SELECT FROM fsl.customer c CROSS JOIN generate_series(1,12) m
+        LEFT JOIN fsl.event e ON e.arrangement_id=c.primary_account_id AND e.direction=&#x27;C&#x27;
+            AND e.description=&#x27;PAYROLL&#x27; AND extract(month FROM e.event_ts AT TIME ZONE &#x27;UTC&#x27;)=m
+        GROUP BY c.party_id, m
+        HAVING count(e.event_id)&lt;&gt;1 OR sum(e.amount) NOT BETWEEN
+            c.monthly_salary * .92 AND c.monthly_salary * 1.51
+    ) THEN RAISE EXCEPTION &#x27;Unexpected monthly payroll&#x27;; END IF;
+
+    IF EXISTS (
+        WITH ledger AS (
+            SELECT arrangement_id, sum(CASE WHEN direction=&#x27;C&#x27; THEN amount ELSE -amount END) AS net
+            FROM fsl.event WHERE event_type=&#x27;TRANSACTION&#x27; GROUP BY 1
+        ), summary AS (
+            SELECT arrangement_id, count(*) AS months,
+                   max(closing_balance) FILTER (WHERE month=&#x27;2026-12-01&#x27;) AS final
+            FROM fsl.v_monthly_balance GROUP BY 1
+        )
+        SELECT FROM fsl.opening o LEFT JOIN ledger USING(arrangement_id)
+        LEFT JOIN summary USING(arrangement_id)
+        WHERE months IS DISTINCT FROM 12 OR final IS DISTINCT FROM opening_balance + coalesce(net,0)
+    ) THEN RAISE EXCEPTION &#x27;Account balance reconciliation failed&#x27;; END IF;
+
+    IF EXISTS (
+        WITH direct AS (
+            SELECT date_trunc(&#x27;month&#x27;,event_ts AT TIME ZONE &#x27;UTC&#x27;)::date AS month, currency,
+                sum(amount) FILTER (WHERE direction=&#x27;D&#x27;) AS debits,
+                sum(amount) FILTER (WHERE direction=&#x27;C&#x27;) AS credits
+            FROM fsl.event JOIN fsl.customer USING(party_id) WHERE event_type=&#x27;TRANSACTION&#x27; GROUP BY 1,2
+        )
+        SELECT FROM fsl.v_monthly_kpi k FULL JOIN direct d USING(month,currency)
+        WHERE k.credits IS DISTINCT FROM coalesce(d.credits,0) OR k.debits IS DISTINCT FROM coalesce(d.debits,0)
+    ) THEN RAISE EXCEPTION &#x27;Retail totals differ from source events&#x27;; END IF;
+    RAISE NOTICE &#x27;PREPROD_OK: counts, eligibility, ownership, transfers, payroll, balances and retail totals&#x27;;
+END $$;
+</code></pre></details><details id="source-generate_synthetic-py"><summary>../synthetic/generate_synthetic.py</summary><pre><code>#!/usr/bin/env python3
+&quot;&quot;&quot;generate_synthetic.py — synthetic FSL-DM data from a known lognormal law.
+
+Data model: the PostgreSQL schema `fsl` (12 tables, see ../sql/01_schema.sql).
+Generation uses the benchmark&#x27;s fixed data-generating parameters, with no fitting.
+  channel mix  WEB 55%, APP 30%, POS 15%
+  amount|c     LogNormal(ln(base_c), 0.9), base WEB=60, APP=25, POS=400 RUB
+  postprocessing: round to kopecks, clip &gt;= 0.01
+USD arrangements use the same law divided by 80 (illustrative FX level).
+
+All entities are synthetic: names/addresses are templated fakes, no real
+personal data. The generator is deterministic for a given --seed and writes
+CSV files for the `load_synthetic.sql` loader plus generation_report.json with
+quality-gate metrics against an independent true-law reference sample and
+per-file SHA256 checksums.
+
+Usage:
+  ~/opt/ctgan-venv/bin/python generate_synthetic.py --persons 1200 --orgs 150 \
+      --locations 300 --arrangements 2500 --events 60000 --seed 42 --out data
+&quot;&quot;&quot;
+import argparse
+import csv
+import datetime as dt
+import hashlib
+import json
+import os
+
+import numpy as np
+
+# ---------------------------------------------------------------------------
+# Data-generation mechanism (mirrors scripts/gates.py constants and benchmark law)
+# ---------------------------------------------------------------------------
+KS_MAX = 0.05
+DRIFT_MAX = 0.20
+MIN_AMOUNT = 0.01
+SIGMA = 0.9
+TXN_CHANNELS = ((&quot;WEB&quot;, 0.55, 60.0), (&quot;APP&quot;, 0.30, 25.0), (&quot;POS&quot;, 0.15, 400.0))
+USD_SCALE = 1.0 / 80.0
+
+CHANNELS = [  # order defines channel_id = 1..6 for this dataset
+    (&quot;WEB&quot;, &quot;Online banking&quot;),
+    (&quot;APP&quot;, &quot;Mobile app&quot;),
+    (&quot;POS&quot;, &quot;Point of sale&quot;),
+    (&quot;ATM&quot;, &quot;ATM&quot;),
+    (&quot;BRANCH&quot;, &quot;Branch&quot;),
+    (&quot;KIOSK&quot;, &quot;Kiosk&quot;),
+]
+CHANNEL_ID = {code: i + 1 for i, (code, _) in enumerate(CHANNELS)}
+
+FIRST_NAMES = [
+    &quot;Ivan&quot;, &quot;Anna&quot;, &quot;Sergey&quot;, &quot;Olga&quot;, &quot;Dmitry&quot;, &quot;Elena&quot;, &quot;Alexey&quot;, &quot;Natalia&quot;, &quot;Mikhail&quot;, &quot;Tatiana&quot;,
+    &quot;Andrey&quot;, &quot;Irina&quot;, &quot;Pavel&quot;, &quot;Svetlana&quot;, &quot;Kirill&quot;, &quot;Marina&quot;, &quot;Roman&quot;, &quot;Yulia&quot;, &quot;Nikolay&quot;, &quot;Ekaterina&quot;,
+    &quot;Vladimir&quot;, &quot;Daria&quot;, &quot;Anton&quot;, &quot;Vera&quot;, &quot;Igor&quot;, &quot;Ksenia&quot;, &quot;Maxim&quot;, &quot;Polina&quot;, &quot;Artem&quot;, &quot;Galina&quot;,
+]
+LAST_NAMES = [
+    &quot;Petrov&quot;, &quot;Petrova&quot;, &quot;Ivanov&quot;, &quot;Ivanova&quot;, &quot;Sidorov&quot;, &quot;Sidorova&quot;, &quot;Kuznetsov&quot;, &quot;Kuznetsova&quot;,
+    &quot;Smirnov&quot;, &quot;Smirnova&quot;, &quot;Popov&quot;, &quot;Popova&quot;, &quot;Lebedev&quot;, &quot;Lebedeva&quot;, &quot;Orlov&quot;, &quot;Orlova&quot;,
+    &quot;Volkov&quot;, &quot;Volkova&quot;, &quot;Morozov&quot;, &quot;Morozova&quot;, &quot;Fedorov&quot;, &quot;Fedorova&quot;, &quot;Sokolov&quot;, &quot;Sokolova&quot;,
+    &quot;Mikhailov&quot;, &quot;Mikhailova&quot;, &quot;Novikov&quot;, &quot;Novikova&quot;, &quot;Alekseev&quot;, &quot;Alekseeva&quot;, &quot;Vasiliev&quot;,
+    &quot;Vasilieva&quot;, &quot;Zaitsev&quot;, &quot;Zaitseva&quot;, &quot;Pavlov&quot;, &quot;Pavlova&quot;, &quot;Semenov&quot;, &quot;Semenova&quot;,
+]
+CITIES = [
+    (&quot;Moscow&quot;, &quot;Moscow&quot;, &quot;RU&quot;, &quot;125&quot;, 55.7558, 37.6173),
+    (&quot;Saint-Petersburg&quot;, &quot;Saint-Petersburg&quot;, &quot;RU&quot;, &quot;190&quot;, 59.9343, 30.3351),
+    (&quot;Novosibirsk&quot;, &quot;Novosibirsk oblast&quot;, &quot;RU&quot;, &quot;630&quot;, 55.0084, 82.9357),
+    (&quot;Yekaterinburg&quot;, &quot;Sverdlovsk oblast&quot;, &quot;RU&quot;, &quot;620&quot;, 56.8389, 60.6057),
+    (&quot;Kazan&quot;, &quot;Tatarstan&quot;, &quot;RU&quot;, &quot;420&quot;, 55.7963, 49.1088),
+    (&quot;Nizhny Novgorod&quot;, &quot;Nizhny Novgorod oblast&quot;, &quot;RU&quot;, &quot;603&quot;, 56.3269, 44.0065),
+    (&quot;Rostov-on-Don&quot;, &quot;Rostov oblast&quot;, &quot;RU&quot;, &quot;344&quot;, 47.2357, 39.7015),
+    (&quot;Krasnodar&quot;, &quot;Krasnodar krai&quot;, &quot;RU&quot;, &quot;350&quot;, 45.0355, 38.9753),
+]
+STREETS = [&quot;Lenina&quot;, &quot;Sovetskaya&quot;, &quot;Tsentralnaya&quot;, &quot;Molodezhnaya&quot;, &quot;Sadovaya&quot;, &quot;Gagarina&quot;,
+           &quot;Mira&quot;, &quot;Pobedy&quot;, &quot;Kirova&quot;, &quot;Pushkina&quot;, &quot;Chekhova&quot;, &quot;Gorkogo&quot;]
+ORG_BASES = [&quot;Vektor&quot;, &quot;Alfa&quot;, &quot;Orbita&quot;, &quot;Kaskad&quot;, &quot;Meridian&quot;, &quot;Stimul&quot;, &quot;Granit&quot;, &quot;Atlas&quot;,
+             &quot;Vostok&quot;, &quot;Sigma&quot;, &quot;Kontur&quot;, &quot;Progress&quot;, &quot;Zarya&quot;, &quot;Impuls&quot;, &quot;Fregat&quot;, &quot;Titan&quot;]
+INDUSTRIES = [&quot;46.90&quot;, &quot;64.19&quot;, &quot;41.20&quot;, &quot;62.01&quot;, &quot;47.11&quot;, &quot;68.20&quot;, &quot;49.41&quot;, &quot;86.21&quot;, &quot;10.11&quot;, &quot;28.11&quot;]
+PRODUCTS = [
+    (&quot;CUR_ACC_RUB&quot;, &quot;Current account RUB&quot;, &quot;ACCOUNT&quot;, &quot;RUB&quot;, True),
+    (&quot;CUR_ACC_USD&quot;, &quot;FX current account USD&quot;, &quot;ACCOUNT&quot;, &quot;USD&quot;, True),
+    (&quot;DEBIT_CARD&quot;, &quot;Debit card&quot;, &quot;CARD&quot;, &quot;RUB&quot;, True),
+    (&quot;CREDIT_CARD&quot;, &quot;Credit card&quot;, &quot;CARD&quot;, &quot;RUB&quot;, True),
+    (&quot;CONSUMER_LOAN&quot;, &quot;Consumer loan&quot;, &quot;LOAN&quot;, &quot;RUB&quot;, True),
+    (&quot;MORTGAGE&quot;, &quot;Mortgage&quot;, &quot;LOAN&quot;, &quot;RUB&quot;, True),
+    (&quot;TERM_DEPOSIT&quot;, &quot;Term deposit&quot;, &quot;DEPOSIT&quot;, &quot;RUB&quot;, True),
+    (&quot;UNIT_INSURANCE&quot;, &quot;Unit-linked insurance&quot;, &quot;INSURANCE&quot;, &quot;RUB&quot;, True),
+]
+PRODUCT_WEIGHTS = [0.30, 0.04, 0.22, 0.08, 0.13, 0.03, 0.15, 0.05]
+PRODUCT_FEATURES = {
+    1: [(&quot;OVERDRAFT&quot;, &quot;true&quot;), (&quot;INTEREST_RATE&quot;, &quot;0.0&quot;)],
+    2: [(&quot;OVERDRAFT&quot;, &quot;false&quot;), (&quot;INTEREST_RATE&quot;, &quot;0.5&quot;)],
+    3: [(&quot;CASHBACK_PCT&quot;, &quot;0.01&quot;), (&quot;FEE_MONTHLY&quot;, &quot;0&quot;)],
+    4: [(&quot;CREDIT_LIMIT&quot;, &quot;300000&quot;), (&quot;INTEREST_RATE&quot;, &quot;0.29&quot;)],
+    5: [(&quot;INTEREST_RATE&quot;, &quot;0.175&quot;), (&quot;TERM_MONTHS&quot;, &quot;36&quot;)],
+    6: [(&quot;INTEREST_RATE&quot;, &quot;0.11&quot;), (&quot;TERM_MONTHS&quot;, &quot;240&quot;)],
+    7: [(&quot;INTEREST_RATE&quot;, &quot;0.14&quot;), (&quot;TERM_MONTHS&quot;, &quot;12&quot;)],
+    8: [(&quot;FEE_MONTHLY&quot;, &quot;0&quot;), (&quot;INSURED_SUM&quot;, &quot;500000&quot;)],
+}
+
+
+def dstr(d):
+    return d.isoformat() if d else &quot;&quot;
+
+
+def daterange(rng, start, end):
+    days = (end - start).days
+    return start + dt.timedelta(days=int(rng.integers(0, days + 1)))
+
+
+def tsstr(rng, start: dt.datetime, end: dt.datetime):
+    seconds = int((end - start).total_seconds())
+    return (start + dt.timedelta(seconds=int(rng.integers(0, seconds + 1)))).strftime(&quot;%Y-%m-%d %H:%M:%S+00&quot;)
+
+
+def write_csv(path, header, rows):
+    with open(path, &quot;w&quot;, newline=&quot;&quot;, encoding=&quot;utf-8&quot;) as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows(rows)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, &quot;rb&quot;) as f:
+        for chunk in iter(lambda: f.read(1 &lt;&lt; 20), b&quot;&quot;):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def ks_stat(a, b):
+    &quot;&quot;&quot;Two-sample KS statistic (same definition as scipy.stats.ks_2samp).&quot;&quot;&quot;
+    a = np.sort(np.asarray(a, dtype=float))
+    b = np.sort(np.asarray(b, dtype=float))
+    values = np.sort(np.concatenate([a, b]))
+    cdf_a = np.searchsorted(a, values, side=&quot;right&quot;) / len(a)
+    cdf_b = np.searchsorted(b, values, side=&quot;right&quot;) / len(b)
+    return float(np.max(np.abs(cdf_a - cdf_b)))
+
+
+def tv_distance(a, b):
+    cats = sorted(set(a) | set(b))
+    pa = np.array([np.mean(np.asarray(a) == c) for c in cats])
+    pb = np.array([np.mean(np.asarray(b) == c) for c in cats])
+    return float(0.5 * np.abs(pa - pb).sum())
+
+
+def sample_true_law(n, rng):
+    codes, probs, bases = zip(*TXN_CHANNELS)
+    indices = rng.choice(len(codes), n, p=probs)
+    amounts = np.round(rng.lognormal(np.log(np.asarray(bases)[indices]), SIGMA), 2)
+    amounts = np.clip(amounts, MIN_AMOUNT, None)
+    return np.asarray(codes)[indices], amounts
+
+
+def write_dimensions(args, rng):
+    &quot;&quot;&quot;Write shared reference, party and campaign tables in identity order.&quot;&quot;&quot;
+    out = args.out
+    # ---------------- channels ------------------------------------------------
+    channel_rows = [(code, name) for code, name in CHANNELS]
+    write_csv(os.path.join(out, &quot;channel.csv&quot;), [&quot;channel_code&quot;, &quot;channel_name&quot;], channel_rows)
+
+    # ---------------- locations ----------------------------------------------
+    location_rows = []
+    for i in range(args.locations):
+        city, region, country, postal_prefix, lat, lon = CITIES[int(rng.integers(0, len(CITIES)))]
+        street = STREETS[int(rng.integers(0, len(STREETS)))]
+        house = int(rng.integers(1, 120))
+        location_rows.append((
+            country, region, city, f&quot;Ulitsa {street} {house}&quot;,
+            f&quot;{postal_prefix}{int(rng.integers(0, 999)):03d}&quot;,
+            round(lat + float(rng.uniform(-0.05, 0.05)), 6),
+            round(lon + float(rng.uniform(-0.08, 0.08)), 6),
+        ))
+    write_csv(os.path.join(out, &quot;location.csv&quot;),
+              [&quot;country_code&quot;, &quot;region&quot;, &quot;city&quot;, &quot;street_address&quot;, &quot;postal_code&quot;, &quot;latitude&quot;, &quot;longitude&quot;],
+              location_rows)
+
+    # ---------------- parties: persons then organizations ---------------------
+    party_rows = []
+    for _ in range(args.persons):
+        first = FIRST_NAMES[int(rng.integers(0, len(FIRST_NAMES)))]
+        last = LAST_NAMES[int(rng.integers(0, len(LAST_NAMES)))]
+        birth = daterange(rng, dt.date(1950, 1, 1), dt.date(2004, 12, 31))
+        party_rows.append((&quot;PERSON&quot;, f&quot;{first} {last}&quot;, dstr(birth)))
+
+    org_rows = []
+    org_party_ids = []
+    n_persons = args.persons
+    for j in range(args.orgs):
+        form = [&quot;LLC&quot;, &quot;JSC&quot;, &quot;PJSC&quot;][int(rng.integers(0, 3))]
+        name = f&quot;{ORG_BASES[j % len(ORG_BASES)]}-{j + 1} {form}&quot;
+        party_id = n_persons + j + 1  # parties inserted: persons first, then orgs
+        org_party_ids.append(party_id)
+        party_rows.append((&quot;ORGANIZATION&quot;, name, &quot;&quot;))
+        parent = None
+        if j &gt;= 3 and rng.random() &lt; 0.15:
+            parent = int(org_party_ids[int(rng.integers(0, j))])
+        org_rows.append((
+            party_id, form, INDUSTRIES[int(rng.integers(0, len(INDUSTRIES)))],
+            f&quot;OGRN{1027700000000 + j + 1}&quot;, &quot;&quot; if parent is None else parent,
+        ))
+    write_csv(os.path.join(out, &quot;party.csv&quot;), [&quot;party_type&quot;, &quot;display_name&quot;, &quot;birth_date&quot;], party_rows)
+    write_csv(os.path.join(out, &quot;organization.csv&quot;),
+              [&quot;party_id&quot;, &quot;legal_form&quot;, &quot;industry_code&quot;, &quot;registration_no&quot;, &quot;parent_party_id&quot;],
+              org_rows)
+
+    # ---------------- party_location -----------------------------------------
+    party_location_rows = []
+    for pid in range(1, n_persons + args.orgs + 1):
+        if pid &lt;= n_persons:
+            loc = int(rng.integers(1, args.locations + 1))
+            vf = daterange(rng, dt.date(2018, 1, 1), dt.date(2022, 12, 31))
+            party_location_rows.append((pid, loc, &quot;HOME&quot;, &quot;true&quot;, dstr(vf), &quot;&quot;))
+            if rng.random() &lt; 0.30:
+                loc2 = int(rng.integers(1, args.locations + 1))
+                party_location_rows.append((pid, loc2, &quot;WORK&quot;, &quot;false&quot;, dstr(vf), &quot;&quot;))
+        else:
+            loc = int(rng.integers(1, args.locations + 1))
+            vf = daterange(rng, dt.date(2018, 1, 1), dt.date(2022, 12, 31))
+            party_location_rows.append((pid, loc, &quot;REGISTERED&quot;, &quot;true&quot;, dstr(vf), &quot;&quot;))
+    write_csv(os.path.join(out, &quot;party_location.csv&quot;),
+              [&quot;party_id&quot;, &quot;location_id&quot;, &quot;location_type&quot;, &quot;is_primary&quot;, &quot;valid_from&quot;, &quot;valid_to&quot;],
+              party_location_rows)
+
+    # ---------------- products / features ------------------------------------
+    product_rows = [(code, name, ptype, ccy, &quot;true&quot; if active else &quot;false&quot;)
+                    for code, name, ptype, ccy, active in PRODUCTS]
+    write_csv(os.path.join(out, &quot;product.csv&quot;),
+              [&quot;product_code&quot;, &quot;product_name&quot;, &quot;product_type&quot;, &quot;currency&quot;, &quot;is_active&quot;], product_rows)
+    feature_rows = []
+    for pid, feats in PRODUCT_FEATURES.items():
+        for code, value in feats:
+            feature_rows.append((pid, code, value, &quot;2020-01-01&quot;, &quot;&quot;))
+    write_csv(os.path.join(out, &quot;product_feature.csv&quot;),
+              [&quot;product_id&quot;, &quot;feature_code&quot;, &quot;feature_value&quot;, &quot;valid_from&quot;, &quot;valid_to&quot;], feature_rows)
+
+    # ---------------- campaigns ----------------------------------------------
+    campaign_rows = []
+    campaign_windows = []
+    campaign_channels = [&quot;WEB&quot;, &quot;APP&quot;, &quot;BRANCH&quot;, &quot;KIOSK&quot;]
+    for i in range(8):
+        ch_code = campaign_channels[i % len(campaign_channels)]
+        start = daterange(rng, dt.date(2026, 1, 1), dt.date(2026, 9, 30))
+        end = start + dt.timedelta(days=int(rng.integers(30, 90)))
+        end = min(end, dt.date(2026, 12, 31))
+        campaign_windows.append((
+            dt.datetime.combine(start, dt.time.min, tzinfo=dt.timezone.utc),
+            dt.datetime.combine(end, dt.time(23, 59, 59), tzinfo=dt.timezone.utc),
+        ))
+        campaign_rows.append((f&quot;CAMP_2026_{i + 1:02d}&quot;, f&quot;Synthetic campaign {i + 1}&quot;,
+                              CHANNEL_ID[ch_code], dstr(start), dstr(end)))
+    write_csv(os.path.join(out, &quot;campaign.csv&quot;),
+              [&quot;campaign_code&quot;, &quot;campaign_name&quot;, &quot;channel_id&quot;, &quot;start_date&quot;, &quot;end_date&quot;], campaign_rows)
+
+    member_rows = []
+    capacity = len(campaign_windows) * n_persons
+    target = min(capacity, max(50, n_persons // 4))
+    for index in rng.choice(capacity, size=target, replace=False):
+        campaign, person = divmod(int(index), n_persons)
+        start, end = campaign_windows[campaign]
+        response = rng.choice([&quot;OPENED&quot;, &quot;CLICK&quot;, &quot;IGNORED&quot;], p=[0.15, 0.25, 0.60]).item()
+        member_rows.append((campaign + 1, person + 1, response, tsstr(rng, start, end)))
+    write_csv(os.path.join(out, &quot;campaign_party.csv&quot;),
+              [&quot;campaign_id&quot;, &quot;party_id&quot;, &quot;response_code&quot;, &quot;responded_at&quot;], member_rows)
+
+    return {
+        &quot;party&quot;: len(party_rows), &quot;organization&quot;: len(org_rows), &quot;location&quot;: len(location_rows),
+        &quot;party_location&quot;: len(party_location_rows), &quot;product&quot;: len(product_rows),
+        &quot;product_feature&quot;: len(feature_rows), &quot;channel&quot;: len(channel_rows),
+        &quot;campaign&quot;: len(campaign_rows), &quot;campaign_party&quot;: len(member_rows),
+    }
+
+
+def generate(args):
+    for key in (&quot;persons&quot;, &quot;locations&quot;, &quot;arrangements&quot;, &quot;events&quot;):
+        if getattr(args, key) &lt; 1:
+            raise ValueError(f&quot;--{key} must be positive&quot;)
+    if args.orgs &lt; 0 or args.seed &lt; 0:
+        raise ValueError(&quot;--orgs and --seed must be nonnegative&quot;)
+    rng = np.random.default_rng(args.seed)
+    out = args.out
+    os.makedirs(out, exist_ok=True)
+
+    counts = write_dimensions(args, rng)
+    n_persons = args.persons
+    org_party_ids = range(n_persons + 1, n_persons + args.orgs + 1)
+
+    # ---------------- arrangements + roles ------------------------------------
+    arrangement_rows = []
+    arrangement_party_rows = []
+    active_arrangements = []  # (arrangement_id, currency, [owner party ids])
+    for aid in range(1, args.arrangements + 1):
+        pidx = int(rng.choice(len(PRODUCTS), p=PRODUCT_WEIGHTS))
+        product_id = pidx + 1
+        currency = PRODUCTS[pidx][3]
+        status = rng.choice([&quot;OPEN&quot;, &quot;CLOSED&quot;, &quot;BLOCKED&quot;, &quot;PENDING&quot;], p=[0.82, 0.10, 0.05, 0.03]).item()
+        # A tiny dataset still needs an arrangement eligible for transactions.
+        if aid == args.arrangements and not active_arrangements and status not in (&quot;OPEN&quot;, &quot;BLOCKED&quot;):
+            status = &quot;OPEN&quot;
+        opened = daterange(rng, dt.date(2019, 1, 1), dt.date(2025, 12, 31))
+        closed = None
+        if status == &quot;CLOSED&quot;:
+            closed = daterange(rng, opened + dt.timedelta(days=60), dt.date(2026, 12, 31))
+        arrangement_no = f&quot;40817{aid:015d}&quot;
+        arrangement_rows.append((arrangement_no, product_id, currency, status, dstr(opened), dstr(closed)))
+
+        primary_is_org = args.orgs &gt; 0 and rng.random() &lt; 0.12
+        owners = []
+        if primary_is_org:
+            owners = [int(org_party_ids[int(rng.integers(0, len(org_party_ids)))])]
+        else:
+            owners = [int(rng.integers(1, n_persons + 1))]
+            if rng.random() &lt; 0.13:
+                second = int(rng.integers(1, n_persons + 1))
+                if second != owners[0]:
+                    owners.append(second)
+        valid_to = closed if closed else None
+        if len(owners) == 1:
+            arrangement_party_rows.append((aid, owners[0], &quot;OWNER&quot;, &quot;100.00&quot;, dstr(opened), dstr(valid_to)))
+        else:
+            share_a = 60.00 if rng.random() &lt; 0.5 else 50.00
+            share_b = 100.00 - share_a
+            arrangement_party_rows.append((aid, owners[0], &quot;OWNER&quot;, f&quot;{share_a:.2f}&quot;, dstr(opened), dstr(valid_to)))
+            arrangement_party_rows.append((aid, owners[1], &quot;OWNER&quot;, f&quot;{share_b:.2f}&quot;, dstr(opened), dstr(valid_to)))
+        if pidx in (4, 5) and rng.random() &lt; 0.15:  # guarantor on loans
+            g = int(rng.integers(1, n_persons + 1))
+            if g not in owners:
+                arrangement_party_rows.append((aid, g, &quot;GUARANTOR&quot;, &quot;&quot;, dstr(opened), dstr(valid_to)))
+        if status in (&quot;OPEN&quot;, &quot;BLOCKED&quot;):
+            active_arrangements.append((aid, currency, owners))
+    write_csv(os.path.join(out, &quot;arrangement.csv&quot;),
+              [&quot;arrangement_no&quot;, &quot;product_id&quot;, &quot;currency&quot;, &quot;status&quot;, &quot;opened_on&quot;, &quot;closed_on&quot;],
+              arrangement_rows)
+    write_csv(os.path.join(out, &quot;arrangement_party.csv&quot;),
+              [&quot;arrangement_id&quot;, &quot;party_id&quot;, &quot;party_role&quot;, &quot;share_pct&quot;, &quot;valid_from&quot;, &quot;valid_to&quot;],
+              arrangement_party_rows)
+
+    # ---------------- events -------------------------------------------------
+    txn_share = 0.92
+    n_tx = int(round(args.events * txn_share))
+    n_contacts = args.events - n_tx
+    active_ids = np.array([a[0] for a in active_arrangements])
+    active_ccy = {a[0]: a[1] for a in active_arrangements}
+    active_owners = {a[0]: a[2] for a in active_arrangements}
+
+    event_rows = []
+    txn_amounts = []
+    txn_channels = []
+    txn_codes, txn_amts = sample_true_law(n_tx, rng)
+    picks = rng.integers(0, len(active_ids), n_tx)
+    for i in range(n_tx):
+        aid = int(active_ids[picks[i]])
+        owners = active_owners[aid]
+        party = int(owners[int(rng.integers(0, len(owners)))])
+        code = str(txn_codes[i])
+        ccy = active_ccy[aid]
+        amount = float(txn_amts[i])
+        if ccy == &quot;USD&quot;:
+            amount = round(max(MIN_AMOUNT, amount * USD_SCALE), 2)
+        direction = &quot;D&quot; if rng.random() &lt; 0.80 else &quot;C&quot;
+        when = tsstr(rng, dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc),
+                     dt.datetime(2026, 12, 31, 23, 59, 59, tzinfo=dt.timezone.utc))
+        desc = {
+            (&quot;WEB&quot;, &quot;D&quot;): &quot;Online purchase&quot;, (&quot;WEB&quot;, &quot;C&quot;): &quot;Online transfer in&quot;,
+            (&quot;APP&quot;, &quot;D&quot;): &quot;Mobile payment&quot;, (&quot;APP&quot;, &quot;C&quot;): &quot;Mobile transfer in&quot;,
+            (&quot;POS&quot;, &quot;D&quot;): &quot;Card purchase&quot;, (&quot;POS&quot;, &quot;C&quot;): &quot;Card refund&quot;,
+        }[(code, direction)]
+        event_rows.append((&quot;TRANSACTION&quot;, when, aid, party, CHANNEL_ID[code],
+                           f&quot;{amount:.2f}&quot;, ccy, direction, desc))
+        if ccy == &quot;RUB&quot;:
+            txn_amounts.append(amount)
+            txn_channels.append(code)
+
+    contact_channels = [(&quot;BRANCH&quot;, 0.50), (&quot;KIOSK&quot;, 0.30), (&quot;ATM&quot;, 0.20)]
+    c_codes = rng.choice([c for c, _ in contact_channels], n_contacts, p=[p for _, p in contact_channels])
+    c_parties = rng.integers(1, n_persons + 1, n_contacts)
+    for i in range(n_contacts):
+        when = tsstr(rng, dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc),
+                     dt.datetime(2026, 12, 31, 23, 59, 59, tzinfo=dt.timezone.utc))
+        code = str(c_codes[i])
+        desc = {&quot;BRANCH&quot;: &quot;Branch visit: account enquiry&quot;, &quot;KIOSK&quot;: &quot;Kiosk: card application&quot;,
+                &quot;ATM&quot;: &quot;ATM: balance inquiry&quot;}[code]
+        event_rows.append((&quot;CONTACT&quot;, when, &quot;&quot;, int(c_parties[i]), CHANNEL_ID[code],
+                           &quot;&quot;, &quot;&quot;, &quot;&quot;, desc))
+    write_csv(os.path.join(out, &quot;event.csv&quot;),
+              [&quot;event_type&quot;, &quot;event_ts&quot;, &quot;arrangement_id&quot;, &quot;party_id&quot;, &quot;channel_id&quot;,
+               &quot;amount&quot;, &quot;currency&quot;, &quot;direction&quot;, &quot;description&quot;], event_rows)
+
+    # ---------------- validation metrics -------------------------------------
+    ref_rng = np.random.default_rng(args.seed + 1000)
+    ref_codes, ref_amounts = sample_true_law(len(txn_amounts), ref_rng)
+    syn_amounts = np.asarray(txn_amounts)
+    syn_codes = np.asarray(txn_channels, dtype=str)
+    n = len(syn_amounts)
+    ks_raw = float(ks_stat(syn_amounts, ref_amounts)) if n else None
+    ks_norm = round(ks_raw * n) / n if n else None
+    drift = {}
+    for c, _, _ in TXN_CHANNELS:
+        sample = syn_amounts[syn_codes == c]
+        reference = ref_amounts[ref_codes == c]
+        drift[c] = float(sample.mean() / reference.mean() - 1) if sample.size and reference.size else None
+    gate = (ks_norm is not None and ks_norm &lt; KS_MAX
+            and all(v is not None and abs(v) &lt; DRIFT_MAX for v in drift.values()))
+    exact = float(np.isin(syn_amounts, ref_amounts).mean()) if n else None
+    # baseline: two independent true-law samples of this size (large n + cent rounding
+    # makes coincidence common; 0.76 here is the baseline, not copying)
+    ref2_rng = np.random.default_rng(args.seed + 2000)
+    _, ref2_amounts = sample_true_law(n, ref2_rng)
+    exact_baseline = float(np.isin(ref_amounts, ref2_amounts).mean()) if n else None
+    files = {}
+    for name in sorted(os.listdir(out)):
+        if name.endswith(&quot;.csv&quot;):
+            p = os.path.join(out, name)
+            with open(p, encoding=&quot;utf-8&quot;) as f:
+                rows = sum(1 for _ in f) - 1
+            files[name] = {&quot;rows&quot;: rows, &quot;sha256&quot;: sha256_file(p)}
+
+    report = {
+        &quot;schema&quot;: &quot;fsldm/synthetic-report/v1&quot;,
+        &quot;seed&quot;: args.seed,
+        &quot;parameters&quot;: {
+            &quot;persons&quot;: args.persons, &quot;organizations&quot;: args.orgs, &quot;locations&quot;: args.locations,
+            &quot;arrangements&quot;: args.arrangements, &quot;events&quot;: args.events,
+            &quot;generator&quot;: &quot;known-law per-channel lognormal (fixed parameters)&quot;,
+            &quot;channel_mix&quot;: {code: prob for code, prob, _ in TXN_CHANNELS},
+            &quot;amount_law&quot;: &quot;LogNormal(ln(base), sigma=0.9); base WEB=60, APP=25, POS=400 RUB; USD/80&quot;,
+        },
+        &quot;counts&quot;: {
+            **counts,
+            &quot;arrangement&quot;: len(arrangement_rows), &quot;arrangement_party&quot;: len(arrangement_party_rows),
+            &quot;event&quot;: len(event_rows), &quot;transactions_rub&quot;: len(txn_amounts),
+        },
+        &quot;quality_gate&quot;: {
+            &quot;ks&quot;: ks_norm, &quot;ks_raw&quot;: ks_raw,
+            &quot;tv_channel&quot;: tv_distance(syn_codes, ref_codes) if n else None,
+            &quot;drift&quot;: drift,
+            &quot;gate_pass&quot;: gate,
+            &quot;ks_max&quot;: KS_MAX, &quot;drift_max&quot;: DRIFT_MAX,
+            &quot;reference&quot;: &quot;independent draw from the same fixed law, matched to RUB transaction count&quot;,
+            &quot;exact_match_vs_reference&quot;: exact,
+            &quot;exact_match_baseline_independent&quot;: exact_baseline,
+            &quot;exact_match_note&quot;: (&quot;exact-match share is vs an independent true-law sample; &quot;
+                                 &quot;compare with exact_match_baseline_independent, not zero&quot;),
+        },
+        &quot;files&quot;: files,
+    }
+    with open(os.path.join(out, &quot;..&quot;, &quot;generation_report.json&quot;), &quot;w&quot;, encoding=&quot;utf-8&quot;) as f:
+        json.dump(report, f, ensure_ascii=False, indent=2, allow_nan=False)
+        f.write(&quot;\n&quot;)
+    return report
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument(&quot;--persons&quot;, type=int, default=1200)
+    ap.add_argument(&quot;--orgs&quot;, type=int, default=150)
+    ap.add_argument(&quot;--locations&quot;, type=int, default=300)
+    ap.add_argument(&quot;--arrangements&quot;, type=int, default=2500)
+    ap.add_argument(&quot;--events&quot;, type=int, default=60000)
+    ap.add_argument(&quot;--seed&quot;, type=int, default=42)
+    ap.add_argument(&quot;--out&quot;, default=&quot;data&quot;)
+    args = ap.parse_args()
+    try:
+        rep = generate(args)
+    except ValueError as exc:
+        ap.error(str(exc))
+    print(json.dumps(rep[&quot;quality_gate&quot;], indent=2))
+    print(&quot;counts:&quot;, json.dumps(rep[&quot;counts&quot;]))
+    print(&quot;report saved:&quot;, os.path.abspath(os.path.join(args.out, &quot;..&quot;, &quot;generation_report.json&quot;)))
+
+
+if __name__ == &quot;__main__&quot;:
+    main()
+</code></pre></details></section><footer>Offline edition · Print this page to save a PDF.</footer></main>
+<script>
+for(const pre of document.querySelectorAll('section:not(#files) pre')){
+ const b=document.createElement('button'), a=document.createElement('article');
+ pre.before(a);a.append(b,pre);b.textContent='Copy';
+ b.onclick=async()=>{try{await navigator.clipboard.writeText(pre.innerText);b.textContent='Copied'}catch{const s=getSelection();s.selectAllChildren(pre);b.textContent='Selected · Ctrl/Cmd+C'}setTimeout(()=>b.textContent='Copy',2400)}
+}
+function openFile(){const el=document.getElementById(location.hash.slice(1));if(el && el.tagName==='DETAILS') el.open=true}
+window.addEventListener('hashchange',openFile);openFile();
+</script></html>
