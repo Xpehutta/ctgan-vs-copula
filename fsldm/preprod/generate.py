@@ -44,7 +44,7 @@ def generate(out, customers=1000, events=60000, seed=42):
     jobs = rng.permutation(np.arange(customers) % employers + customers + 1)
     pay = np.clip(rng.lognormal(np.log(70000), .43, customers), 30000, 300000)
     pay = np.rint(pay / 100).astype(int) * 10000  # integer kopecks
-    burden = rng.uniform(.58, .86, customers)
+    burden = rng.uniform(.62, .94, customers)
     preferred = rng.choice(3, size=customers, p=MIX)
     activity = rng.lognormal(0, .63, customers) * (pay / 7000000) ** .25
     profiles = [(i, f"C{i:07d}", jobs[i-1], i, core.CHANNEL_ID[CODES[preferred[i-1]]],
@@ -74,8 +74,10 @@ def generate(out, customers=1000, events=60000, seed=42):
     # Primary RUB account IDs match the respective person or employer ID.
     for i in people:
         add_account(i, 1, "OPEN", int(pay[i-1] * rng.uniform(.6, 2.2)))
-    for i in firms:
-        add_account(i, 1, "OPEN", int(pay[jobs == i].sum()))
+    base_payroll = np.zeros(employers, dtype=np.int64)
+    np.add.at(base_payroll, jobs - customers - 1, pay)
+    for i, payroll in zip(firms, base_payroll):
+        add_account(i, 1, "OPEN", int(payroll))
     for i in people:
         product = int(rng.choice([2, 3, 4, 5, 6, 7, 8], p=[.12, .32, .12, .12, .07, .17, .08]))
         status = str(rng.choice(["OPEN", "BLOCKED", "CLOSED", "PENDING"], p=[.81, .06, .09, .04]))
@@ -118,21 +120,39 @@ def generate(out, customers=1000, events=60000, seed=42):
             pairs.writerow((rows - 1, rows, kind))
             transfers += 1
 
+        # Separate random stream so changing income assumptions leaves purchases intact.
+        flows = np.random.default_rng([seed, YEAR])
+        paydays = flows.integers(3, 8, employers)
+        raises = flows.uniform(.00, .095, employers)
+        bonuses = flows.uniform(.05, .32, employers)
+        employer_index = jobs - customers - 1
         for month in MONTHS:
-            payday = dt.date(YEAR, month, 5)
-            while payday.weekday() > 4:
-                payday += dt.timedelta(days=1)
-            # December bonus and midyear raise. External receipts fund employer payroll.
-            factor = 120 if month == 12 else (105 if month >= 7 else 100)
-            salaries = pay * factor // 100
-            for firm in firms:
-                payroll = int(salaries[jobs == firm].sum())
+            # Employer-wide shifts plus individual monthly variation in hours worked.
+            factor = flows.uniform(.98, 1.02, employers)
+            if month >= 7:
+                factor += raises
+            if month == 12:
+                factor += bonuses
+            salaries = np.rint(pay * factor[employer_index] * flows.uniform(.95, 1.05, customers)).astype(int)
+            payrolls = np.zeros(employers, dtype=np.int64)
+            np.add.at(payrolls, employer_index, salaries)
+            dates = []
+            for firm, payday, payroll in zip(firms, paydays, payrolls):
+                day = dt.date(YEAR, month, int(payday))
+                while day.weekday() > 4:
+                    day += dt.timedelta(days=1)
+                dates.append(day.day)
                 post(stamp(month, 1, 7), firm, "C", int(payroll * rng.uniform(1.01, 1.08)), "RECEIPTS")
             for i in people:
-                salary = int(salaries[i-1])
-                transfer(stamp(month, payday.day, 9, i % 60, i // 60 % 60),
-                         int(jobs[i-1]), i, salary, "PAYROLL", "WEB")
-                costs = int(pay[i-1] * burden[i-1] * rng.uniform(.96, 1.04))
+                day = dates[employer_index[i-1]]
+                transfer(stamp(month, day, 9, i % 60, i // 60 % 60),
+                         int(jobs[i-1]), i, int(salaries[i-1]), "PAYROLL", "WEB")
+                # One aggregate bill covers recurring living costs. Some months also
+                # include an irregular large expense, especially during the holidays.
+                winter = 1.06 if month in (1, 2, 11, 12) else 1.0
+                extra = flows.uniform(.18, .48) if flows.random() < (.24 if month == 12 else .09) else 0
+                share = burden[i-1] * winter * rng.uniform(.88, 1.12) + extra
+                costs = int(pay[i-1] * min(share, 1.32))
                 post(stamp(month, 10 + i % 7, 11, i % 60), i, "D", costs, "HOUSEHOLD", "APP")
 
         def random_time(month):

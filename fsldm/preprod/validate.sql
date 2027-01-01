@@ -68,9 +68,12 @@ BEGIN
     THEN RAISE EXCEPTION 'Overdrawn account'; END IF;
 
     IF EXISTS (
-        SELECT FROM fsl.v_monthly_balance b JOIN fsl.customer c ON b.arrangement_id=c.primary_account_id
-        WHERE b.salary <> c.monthly_salary * CASE WHEN extract(month FROM b.month)=12 THEN 1.20
-                      WHEN extract(month FROM b.month)>=7 THEN 1.05 ELSE 1 END
+        SELECT FROM fsl.customer c CROSS JOIN generate_series(1,12) m
+        LEFT JOIN fsl.event e ON e.arrangement_id=c.primary_account_id AND e.direction='C'
+            AND e.description='PAYROLL' AND extract(month FROM e.event_ts AT TIME ZONE 'UTC')=m
+        GROUP BY c.party_id, m
+        HAVING count(e.event_id)<>1 OR sum(e.amount) NOT BETWEEN
+            c.monthly_salary * .92 AND c.monthly_salary * 1.51
     ) THEN RAISE EXCEPTION 'Unexpected monthly payroll'; END IF;
 
     IF EXISTS (
