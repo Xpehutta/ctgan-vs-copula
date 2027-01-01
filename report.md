@@ -1,6 +1,6 @@
 # Synthetic Tabular Data: CTGAN vs Gaussian Copula — Experiment Report
 
-_Date: 2026-12-19 · **rev. 9** — robustness benchmark results (2027-01-01): 150 runs (3 datasets × 5 seeds × 7 methods), SDV model-RNG seeding, fingerprint-tracked results, publication verification (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
+_Date: 2026-12-19 · **rev. 10** — review 12 corrections (2027-01-01): KS boundary normalisation (bootstrap gate 5/15), true-law failure decomposition, per-channel lognormal recommendation, CTGAN paired tuning results (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
 _Artifacts: `docs/examples/ctgan_synth_demo.py`, `ctgan_synth_tuned.py`, `ctgan_vs_copula.py`, `plot_synth_results.py`, `synth_transactions.csv`, `synth_results.png`, `seed_vs_config.png` · Commits: 436cc0d, ce3bcd9, 4280fef_
 
 ## 1. Context and question
@@ -144,16 +144,23 @@ harness applies the same postprocessing to every generator and the adversarial
 classifier derives `is_big` from the amount on both sides (previously CTGAN's
 sampled flag was compared against the baseline's derived flag).
 
-### 3.7 Robustness benchmark: 3 datasets × 5 seeds × 7 methods (rev. 9)
+### 3.7 Robustness benchmark: 3 datasets × 5 seeds × 10 generator rows (rev. 10)
 
 Design: 3 independent 4000-row datasets (seeds 42/43/44), one stratified 80/20 split each
-(train 3200 / test 800), 5 method seeds (7/13/21/42/99), 7 methods = 150 runs. All methods
-share the same dataset × split cells and identical postprocessing; raw and postprocessed
-business-rule violations are recorded separately. SDV 2.2.1 samples with a model-level RNG
-seeded per run (its default is a fixed seed 73251); sample checksums show 5/5 unique samples
-per dataset. Publication verification: 150/150 expected cells, 0 unresolved failures,
-0 duplicate checksums, 0 postprocessing violations, paired comparisons on all 15 cells;
-results in `scripts/benchmark_results.json`, summary `scripts/benchmark_summary.md`.
+(train 3200 / test 800), 5 method seeds (7/13/21/42/99), 10 generator rows (4 CTGAN
+configurations + 6 baselines) = 150 runs. All methods share the same dataset × split cells
+and identical postprocessing; raw and postprocessed business-rule violations are recorded
+separately. SDV 2.2.1 samples with a model-level RNG seeded per run (its default is a fixed
+seed 73251); sample checksums show 5/5 unique samples per dataset. Publication verification:
+150/150 expected cells, 0 unresolved failures, 0 duplicate checksums, 0 postprocessing
+violations, 0 gate-classification mismatches, paired comparisons on all 15 cells; results in
+`scripts/benchmark_results.json`, summary `scripts/benchmark_summary.md`.
+
+Rev. 10 correction: the two-sample KS statistic for equal n lies on the discrete k/n grid;
+SciPy returned 0.04999999999999999 for an exact 40/800 = 0.05 and one bootstrap run
+(`stratified_bootstrap|split44|seed7`) was classified PASS. Evaluation now normalises KS to
+	extit{k/n} before the strict `KS < 0.05` gate; that run is FAIL and bootstrap gate pass is
+5/15 (33.3%), not 6/15. The validator re-checks every stored gate classification.
 
 | Method | Runs | KS median [Q1–Q3] | Gate pass | Web drift median | Exact vs train | Raw violations (median) |
 |---|---|---|---|---|---|---|
@@ -161,7 +168,7 @@ results in `scripts/benchmark_results.json`, summary `scripts/benchmark_summary.
 | strict_gaussian_copula | 15 | 0.0375 [0.0300–0.0444] | 0% | +32.5% | 38.4% | 0 |
 | parametric_lognormal | 15 | 0.0413 [0.0338–0.0507] | 40% | +2.9% | 16.9% | 0 |
 | sdv_gaussian_copula | 15 | 0.1338 [0.1281–0.1381] | 0% | +27.5% | 12.8% | 188 |
-| stratified_bootstrap | 15 | 0.0450 [0.0419–0.0519] | 40% | +1.6% | 100% | 0 |
+| stratified_bootstrap | 15 | 0.0450 [0.0419–0.0519] | 33.3% | +1.6% | 100% | 0 |
 | true_law_sample | 15 | 0.0338 [0.0312–0.0426] | 67% | +0.4% | 16.3% | 0 |
 | ctgan:base-300 | 15 | 0.1813 [0.1719–0.2025] | 0% | +45.2% | 11.5% | 122 |
 | ctgan:log | 15 | 0.2037 [0.1438–0.2400] | 0% | +168.0% | 13.4% | 132 |
@@ -179,17 +186,25 @@ Reading:
 - **CTGAN fails every gate** (0/15 for each config): KS 0.150–0.204, web drift +45…+168%,
   and 105–132 raw rule violations per sample before postprocessing (postprocessing clears
   them, but the generated rows were invalid).
-- **True-law samples pass only 67%**: the 800-row KS gate is stricter than sampling noise
-  (KS 0.034 for the true law), so gate-pass rates must be compared against this baseline.
-- **Fitted lognormal vs empirical quantile:** parametric lognormal edges fidelity slightly
-  (KS 0.0413 vs 0.0475; paired −0.0087, exploratory CI) and reduces exact value copying
-  from 37.0% to 16.9%, essentially the true-law copying level (16.3%). This is the main
-  answer to the review question: yes, it outperforms the empirical quantile sampler while
-  reducing exact matches, but the margin is modest; it is not distinguishable from the
-  true-law baseline on fidelity and its 40% gate pass equals the empirical sampler's.
-- **Strict Gaussian copula** passes KS but fails drift (+32.5% web); **SDV GaussianCopula**
-  is the weakest statistical baseline here (KS 0.134, 0% gate, 188 raw rule violations);
-  **stratified bootstrap** passes 40% of gates but copies 100% of amounts.
+- **CTGAN tuning directionally helps:** `log+bs200+pac5` vs `log+bs200` — lower KS in
+  11/15 paired cells, lower max |drift| in 12/15, median paired KS improvement 0.0213,
+  better median KS on all 3 datasets — yet still 0/15 gates. Tuning moves the needle but
+  not enough for the acceptance criteria.
+- **True-law samples pass 10/15 (67%)**. Decomposition of the five failures: 1 fails KS
+  only, 3 fail drift only, 1 fails both; **4 of 5 violate the POS drift threshold**, only
+  2 violate KS. Channel-level mean noise on the small POS population is the main rejection
+  source, not merely the KS floor (800-row KS 0.034 for the true law is itself above the
+  floor implied by the 0.05 gate).
+- **Fitted lognormal vs empirical quantile:** parametric lognormal lowers KS in 12/15
+  paired cells, lowers max |drift| in 8/15, and lowers exact-match share in 15/15; median
+  KS 0.0413 vs 0.0475 (paired −0.0087, exploratory CI), median web drift +2.9% vs +11.7%,
+  exact copies 16.9% vs 37.0% (true-law level 16.3%), equal gate pass (40%). For this
+  schema the fitted per-channel lognormal is the strongest practical candidate; the KS
+  margin is modest and its 40% gate pass equals the empirical sampler's.
+- **Strict Gaussian copula** passes KS (0.0375) but fails drift (+32.5% web) → 0% gate;
+  **SDV GaussianCopulaSynthesizer** is the weakest statistical baseline here (KS 0.1338,
+  0% gate, median APP drift +327.9% / POS drift −63.7%, 188 raw rule violations per
+  sample); **stratified bootstrap** passes 5/15 (33.3%) gates but copies 100% of amounts.
 - **Separate axes:** fidelity (KS/drift), rule compliance (raw vs postprocessed violations)
   and value copying (exact match) rank methods differently — report them separately.
 - **Limits:** 3 dataset clusters → cluster-bootstrap CIs are exploratory (27 ordered draws,
@@ -210,7 +225,7 @@ Reading:
 
 ## 5. Conclusions and recommendations
 
-1. **For DWH test fixtures (our use case): use copula-grade synthesis.** Passes the fidelity gate, ~0.1 s, no training infra; stable across seeds (6 runs incl. main: KS 0.009–0.018, web drift +7…+13% in-sample; on the 800-row holdout KS 0.028–0.071, four of five seeds below the 0.068 critical value). Prefer SDV's `GaussianCopulaSynthesizer` with *parametric* marginals over this hand-rolled empirical version to remove the empirical-quantile part of the exact-match excess (~22 pp over the ~20% cent-rounding baseline, §4.4); re-measure the share against a baseline, not against zero. Caveats: one main run plus five seed checks; holdout was added in rev. 4 (800 rows — noisy: KS critical ≈0.068, drift SE ≈10% on ~120 pos rows); the binned conditional was tailored to this schema, so the comparison with CTGAN is asymmetric.
+1. **For DWH test fixtures (our use case): use the fitted per-channel lognormal baseline** (empirical channel frequencies + per-channel lognormal amount marginals), then verify on the target schema. In the 150-run benchmark it is the strongest practical candidate: median KS 0.0413 and web drift +2.9% (gate pass 40%, equal to the empirical quantile), lower exact-match share in 15/15 paired runs — 16.9% vs 37.0%, essentially the independent true-law level (16.3%) — and 0 raw rule violations; ~0.1 s, no training infra. The empirical-quantile sampler is the fallback but retains the copying excess. **Do not use SDV `GaussianCopulaSynthesizer` on this schema without re-validating:** it failed every gate here (KS 0.1338, median APP drift +327.9%, POS −63.7%) and produced 188 raw rule violations per sample — the library fits a different marginal/copula on this mixed discrete–continuous pair. Re-measure exact-match share against an independent baseline, not against zero. Caveats: 3 datasets only; 40% gate pass for both lognormal and empirical quantile vs 67% for the true law (4/5 true-law failures are POS drift noise); CIs exploratory.
 2. **Never ship a synthesizer without a quality gate.** The four metrics here (KS, TV, conditional-mean drift, NN-distance) form a minimum panel; thresholds must be declared pre-run, as in any SDD spec — this experiment was itself a one-day spec→measure→report loop.
 3. **Seed-replicate (n≥3) before believing any tuning story.** One run per config is noise theater. (The n=3 seed comparison here shows the noise issue **directionally**; it is too small to quantify actual variance — the boxplots in `seed_vs_config.png` are illustrative, not estimates.)
 4. **Tutorial hygiene** (applying to the original post): a working code snippet ≠ a working method; the honest demo unit for synthetic data is *config + metric panel + pass/fail*, not *install command + head -n 3*.
@@ -227,9 +242,11 @@ SKIP_CTGAN=1 /home/openclaw/opt/ctgan-venv/bin/python scripts/ctgan_vs_copula.py
 /home/openclaw/opt/ctgan-venv/bin/python scripts/plot_synth_results.py   # reads scripts/experiment_runs.json
 ```
 
-Note (rev. 6): the experiment still has one seed per tuning configuration and no single
-driver command; a multi-seed rerun per configuration, SDV `GaussianCopulaSynthesizer`,
-lognormal and stratified-bootstrap baselines remain open (review 2027-01-01 §3–§4).
+Note (rev. 9/10): the multi-seed benchmark is complete — 150 runs across 3 datasets ×
+5 seeds × 10 generator rows, including SDV `GaussianCopulaSynthesizer`, per-channel
+lognormal and stratified bootstrap (`scripts/run_benchmark.py`; summary
+`scripts/benchmark_summary.md`). Remaining open: more independent datasets for tighter
+inference, and a single one-command driver.
 
 Environment lessons recorded: system pip (py3.14, `--target`) timed out 3× on CPU torch; `uv` + Python 3.12 venv resolved everything in ~20 min. API drift confirmed live: `fit(discrete_columns=…)` is the real kwarg (the tutorial-era `categorical_columns` does not exist in 0.13; `generator_steps` removed; `multivariate_normal(..., size=)` must come from `rng`, not `scipy.stats`). Check signatures with `inspect` before running forwarded snippets.
 
@@ -244,6 +261,7 @@ Environment lessons recorded: system pip (py3.14, `--target`) timed out 3× on C
 
 | Rev | Date | Change |
 |---|---|---|
+| 10 | 2027-01-01 | Review 12 corrections: KS normalised to the exact k/n grid for equal n (one bootstrap run at 0.05 had passed via floating point; gate corrected, bootstrap pass 6/15 → 5/15 = 33.3%); validator re-checks stored gate classifications (`gate_mismatches` must be empty). True-law failure decomposition added (4/5 failures are POS drift, only 2 KS). §5 recommendation rewritten: fitted per-channel lognormal is the strongest candidate; SDV GaussianCopula rejected for this schema on measured evidence. CTGAN paired tuning findings added (pac5 vs bs200: 11/15 lower KS, 12/15 lower max drift, median ΔKS −0.0213). Docs synced (counts, rev references, completed benchmark). |
 | 9 | 2027-01-01 | Robustness benchmark published: 150 runs (3 independent datasets 42/43/44 × 5 seeds 7/13/21/42/99 × 7 methods), 150/150 verified cells, 0 failures, 0 duplicate sample checksums, 0 postprocessing violations. SDV 2.2.1 now seeds its model RNG per run (default fixed 73251); results file fingerprint schema v2 with migration provenance; publication verification (config-derived expected cells, finite metrics, required fields) added. Results: CTGAN grid 0% gate (KS 0.150–0.204); true-law 67% gate; empirical quantile 40% gate with 37.0% exact matches; parametric lognormal 40% gate with 16.9% exact matches (paired KS vs empirical −0.0087, exploratory CI −0.0162…−0.0062); SDV Gaussian copula 0% gate, 188 raw violations; stratified bootstrap 100% exact copies. CIs exploratory (3 dataset clusters). |
 | 8 | 2027-01-01 | Seventh review pass: runlog.record_run takes an exclusive flock on <file>.lock and replaces experiment_runs.json atomically (temp + fsync + os.replace), so parallel multi-seed writers cannot lose rows and an interrupted write cannot corrupt the file; ctgan_synth_tuned seeds NumPy and Torch for every configuration and records log_transform in the config; audit casts is_big through .where(valid, -1) so ±inf cannot raise; report §4 holdout wording and README reproduce order fixed. Unit tests: 12 (adds concurrency and inf-flag cases). |
 | 7 | 2027-01-01 | Sixth review pass: exact-match reported at equal monetary precision — raw 0.0% (0 rows, float precision), postprocessed 14.825% (593 rows, rounded to kopecks), independent baseline 21.0% (19.3–21.9%); §3.6 corrected (rev. 6 repeated the raw 0% for the postprocessed sample). Remaining hardcoded thresholds replaced by gates.py imports (ctgan_synth_tuned, ctgan_vs_copula, copula_strict, holdout_check, plot_synth_results, demo NN quantile). Business-rule audit rejects non-finite amounts, zero amounts below MIN_AMOUNT=0.01, and is_big values other than 0/1. Smoke assertions use IS DISTINCT FROM so NULL cannot pass silently. Example SQL queries group by party_id, keep currency, use two-sided validity and a relative 30-day window. scripts/runlog.py persists each run's metrics with config, seed and sample checksum; demo/tuned/vs_copula/strict record automatically and the plot warns on checksum mismatch. Article AUC synced to 0.63/0.65 (copula 0.50–0.53). Unit tests: 9. |

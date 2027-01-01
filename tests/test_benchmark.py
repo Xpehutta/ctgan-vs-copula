@@ -19,8 +19,9 @@ EXTRA = {"exact_vs_train": 0.2, "exact_vs_test": 0.05,
 
 
 def _metrics(ks=0.1):
-    return {"ks": ks, "tv_chan": 0.01, "drift": {"web": 0.05, "app": 0.0, "pos": -0.05},
-            "gate_pass": False}
+    drift = {"web": 0.05, "app": 0.0, "pos": -0.05}
+    gate = bool(ks < 0.05 and all(abs(v) < 0.2 for v in drift.values()))
+    return {"ks": ks, "tv_chan": 0.01, "drift": drift, "gate_pass": gate}
 
 
 class TestFingerprintAndResume(unittest.TestCase):
@@ -89,6 +90,14 @@ class TestFingerprintAndResume(unittest.TestCase):
             for suffix in ("", ".lock"):
                 if os.path.exists(path + suffix):
                     os.unlink(path + suffix)
+
+    def test_canonical_ks_normalizes_boundary(self):
+        import numpy as np
+        real = np.ones(800)
+        synth = np.concatenate([np.zeros(40), np.ones(760)])
+        self.assertEqual(rb.canonical_ks(real, synth), 0.05)
+        self.assertFalse(rb.canonical_ks(real, synth) < rb.KS_MAX)
+        self.assertAlmostEqual(rb.canonical_ks(real[:100], synth), 0.05, places=3)
 
     def test_classify_error(self):
         self.assertEqual(rb.classify_error(ImportError("x"), "generation"), "dependency")
@@ -203,9 +212,9 @@ class TestPublicationVerification(unittest.TestCase):
                 os.unlink(self.path + suffix)
 
     def _add(self, name, *, seed=1, sample_sha=None, extra=None, ks=0.1, drift=None):
-        metrics = {"ks": ks, "tv_chan": 0.01,
-                   "drift": drift if drift is not None else {"web": 0.05, "app": 0.0, "pos": -0.05},
-                   "gate_pass": False}
+        dr = drift if drift is not None else {"web": 0.05, "app": 0.0, "pos": -0.05}
+        gate = bool(ks < 0.05 and all(abs(v) < 0.2 for v in dr.values()))
+        metrics = {"ks": ks, "tv_chan": 0.01, "drift": dr, "gate_pass": gate}
         if sample_sha is None:
             sample_sha = f"sha-{name}-{seed}"
         if extra is None:
@@ -296,6 +305,19 @@ class TestPublicationVerification(unittest.TestCase):
         self._add("empirical_quantile", drift={"web": float("inf"), "app": 0.0, "pos": -0.05})
         s = self._summary()
         self.assertIn("drift.web", s["verification"]["invalid_runs"][0]["problems"])
+        self.assertFalse(rb.publishable(s))
+
+    def test_gate_mismatch_blocks_publication(self):
+        self._populate()
+        drift = {"web": 0.05, "app": 0.0, "pos": -0.05}
+        metrics = {"ks": 0.02, "tv_chan": 0.01, "drift": drift, "gate_pass": False}
+        record_run("empirical_quantile|split101|seed1", metrics, method="empirical_quantile",
+                   seed=1, config={"config_name": "empirical_quantile", "split_seed": 101},
+                   sample_sha256="sha-empirical_quantile-1", extra=EXTRA, path=self.path)
+        s = self._summary()
+        self.assertEqual(len(s["verification"]["gate_mismatches"]), 1)
+        self.assertEqual(s["verification"]["gate_mismatches"][0]["name"],
+                         "empirical_quantile|split101|seed1")
         self.assertFalse(rb.publishable(s))
 
     def test_failed_attempt_then_retry_passes(self):

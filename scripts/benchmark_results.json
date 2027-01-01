@@ -2097,7 +2097,7 @@
         "web": -0.0453,
         "pos": -0.1103
       },
-      "gate_pass": true,
+      "gate_pass": false,
       "sample_sha256": "13859ae5f19235496718434c9556558dff1d41ffcb8274a019a44405beffad19",
       "exact_vs_train": 1.0,
       "exact_vs_test": 0.0488,
@@ -3839,5 +3839,14 @@
     "to_version": 2,
     "dependency_source": "migration_environment",
     "migrated_at": "2027-01-01T11:22:34Z"
-  }
+  },
+  "corrections": [
+    {
+      "date": "2027-01-01",
+      "reason": "KS boundary floating point: exact KS = 40/800 = 0.05, SciPy returned 0.04999999999999999 and the strict KS < 0.05 gate passed. gate_pass corrected True -> False; canonical k/n normalisation added to evaluation and gate classification re-checked by the validator.",
+      "runs": [
+        "stratified_bootstrap|split44|seed7"
+      ]
+    }
+  ]
 }

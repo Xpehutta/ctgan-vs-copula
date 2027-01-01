@@ -438,11 +438,25 @@ def tv_distance(a, b):
     return float(0.5 * (va.reindex(idx, fill_value=0) - vb.reindex(idx, fill_value=0)).abs().sum())
 
 
+def canonical_ks(real, synth):
+    """KS on the exact discrete grid for equal-sized samples (review 2027-01-01).
+
+    For n == m the two-sample KS statistic takes values k/n; SciPy can return
+    0.04999999999999999 for an exact 40/800 = 0.05, which flips the strict
+    `KS < KS_MAX` gate. Normalise to the k/n grid before classification.
+    """
+    ks = float(ks_2samp(real, synth).statistic)
+    n, m = len(real), len(synth)
+    if n == m and n > 0:
+        ks = round(ks * n) / n
+    return ks
+
+
 def evaluate(syn, test, train):
     raw_violations = violations(syn)["any_rule_violation"]  # before postprocessing
     syn = postprocess(syn)  # identical rules for every generator
     post_violations = violations(syn)["any_rule_violation"]
-    ks = float(ks_2samp(test["amount"], syn["amount"]).statistic)
+    ks = canonical_ks(test["amount"], syn["amount"])
     tvc = tv_distance(test["channel"], syn["channel"])
     drift = {}
     for c in CHANNELS:
@@ -652,10 +666,17 @@ def summarize(results_path):
     missing = sorted(expected - actual)
     unexpected = sorted(actual - expected)
     invalid_runs = []
+    gate_mismatches = []
     for r in runs:
         probs = validate_run_entry(r)
         if probs:
             invalid_runs.append({"name": r.get("name"), "problems": probs})
+        if not probs:
+            expected_gate = passes_gates(r["ks"], r["drift"])
+            if bool(r["gate_pass"]) != bool(expected_gate):
+                gate_mismatches.append({
+                    "name": r.get("name"), "ks": r["ks"], "drift": r["drift"],
+                    "recorded_gate_pass": r["gate_pass"], "expected_gate_pass": bool(expected_gate)})
     expected_paired = (len(cfg.get("seeds") or []) * len(cfg.get("split_seeds") or [])
                        if cfg.get("split_seeds") and cfg.get("seeds") else planned_per_row)
     summary["verification"] = {
@@ -666,6 +687,7 @@ def summarize(results_path):
         "missing_cells": [list(x) for x in missing],
         "unexpected_cells": [list(x) for x in unexpected],
         "invalid_runs": invalid_runs,
+        "gate_mismatches": gate_mismatches,
         "planned_per_row": planned_per_row,
         "all_rows_complete": (all(v["runs"] == planned_per_row for v in summary["rows"].values())
                               if planned_per_row else None),
@@ -687,7 +709,8 @@ def publishable(summary):
     v = summary["verification"]
     completed = summary.get("completed_runs", len(summary.get("rows", {})))
     return bool(v["complete_cells"] and v["unique_cells"] and not v["invalid_runs"]
-                and v["unresolved_failures"] == 0 and v["duplicate_checksum_groups"] == 0
+                and not v.get("gate_mismatches") and v["unresolved_failures"] == 0
+                and v["duplicate_checksum_groups"] == 0
                 and v["post_violations_total"] == 0 and v["paired_all_complete"]
                 and v["cells_recorded"] == v["expected_cells"]
                 and completed == v["expected_cells"])

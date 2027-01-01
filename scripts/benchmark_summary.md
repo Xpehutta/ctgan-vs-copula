@@ -4,7 +4,7 @@
 | strict_gaussian_copula | 15/15 | 0.0375 [0.0300-0.0444] | [0.0325-0.0413] | +0.325 | 0% | 0.0 | 0.384 |
 | parametric_lognormal | 15/15 | 0.0413 [0.0338-0.0507] | [0.0400-0.0500] | +0.029 | 40% | 0.0 | 0.169 |
 | sdv_gaussian_copula | 15/15 | 0.1338 [0.1281-0.1381] | [0.1325-0.1338] | +0.275 | 0% | 188.0 | 0.128 |
-| stratified_bootstrap | 15/15 | 0.0450 [0.0419-0.0519] | [0.0425-0.0513] | +0.016 | 40% | 0.0 | 1.000 |
+| stratified_bootstrap | 15/15 | 0.0450 [0.0419-0.0519] | [0.0425-0.0513] | +0.016 | 33% | 0.0 | 1.000 |
 | true_law_sample | 15/15 | 0.0338 [0.0312-0.0426] | [0.0325-0.0350] | +0.004 | 67% | 0.0 | 0.163 |
 | ctgan:base-300 | 15/15 | 0.1813 [0.1719-0.2025] | [0.1763-0.1887] | +0.452 | 0% | 122.0 | 0.115 |
 | ctgan:log | 15/15 | 0.2037 [0.1438-0.2400] | [0.1388-0.2363] | +1.680 | 0% | 132.0 | 0.134 |
@@ -27,4 +27,4 @@ Paired differences (median over identical dataset x seed cells), vs empirical_qu
 | ctgan:log+bs200 | 15 | +0.1238 | [+0.0988-+0.1325] | +0.803 |
 | ctgan:log+bs200+pac5 | 15 | +0.1025 | [+0.0662-+0.1038] | +0.565 |
 
-Verification: {"all_rows_complete": true, "cells_recorded": 150, "complete_cells": true, "duplicate_checksum_groups": 0, "expected_cells": 150, "historical_failures": 0, "invalid_runs": [], "missing_cells": [], "paired_all_complete": true, "paired_cells": {"ctgan:base-300": 15, "ctgan:log": 15, "ctgan:log+bs200": 15, "ctgan:log+bs200+pac5": 15, "parametric_lognormal": 15, "sdv_gaussian_copula": 15, "stratified_bootstrap": 15, "strict_gaussian_copula": 15, "true_law_sample": 15}, "planned_per_row": 15, "post_violations_total": 0, "raw_violation_runs": 75, "unexpected_cells": [], "unique_cells": true, "unresolved_failures": 0}
+Verification: {"all_rows_complete": true, "cells_recorded": 150, "complete_cells": true, "duplicate_checksum_groups": 0, "expected_cells": 150, "gate_mismatches": [], "historical_failures": 0, "invalid_runs": [], "missing_cells": [], "paired_all_complete": true, "paired_cells": {"ctgan:base-300": 15, "ctgan:log": 15, "ctgan:log+bs200": 15, "ctgan:log+bs200+pac5": 15, "parametric_lognormal": 15, "sdv_gaussian_copula": 15, "stratified_bootstrap": 15, "strict_gaussian_copula": 15, "true_law_sample": 15}, "planned_per_row": 15, "post_violations_total": 0, "raw_violation_runs": 75, "unexpected_cells": [], "unique_cells": true, "unresolved_failures": 0}

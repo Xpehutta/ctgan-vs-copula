@@ -18,7 +18,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | Path | What it is |
 |---|---|
 | `article.md` | Write-up (Russian) — the Habr article: https://habr.com/ (link TBD) |
-| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 8) |
+| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 10) |
 | `synth_results.png`, `seed_vs_config.png`, `ecdf_ks.png`, `value_copy.png` | Figures for the article |
 | `scripts/ctgan_synth_demo.py` | Ground-truth generator (seed 42) + baseline CTGAN sample |
 | `scripts/ctgan_synth_tuned.py` | Tuning grid: log1p, batch 500→200, pac 10→5 |
@@ -34,7 +34,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
 | `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
 | `tests/` | Unit tests for gates, rules, runlog, SDV seeding and benchmark verification (30 tests) |
-| `scripts/run_benchmark.py` | Robustness benchmark: 7 methods x 3 datasets x 5 seeds = 150 runs, fingerprint-guarded resume, failure log |
+| `scripts/run_benchmark.py` | Robustness benchmark: 10 generator rows (4 CTGAN configs + 6 baselines) × 3 datasets × 5 seeds = 150 runs, fingerprint-guarded resume, failure log |
 | `scripts/finalize_benchmark.py` | Migrates results fingerprint, recomputes summary, runs the publication verification gate |
 | `scripts/benchmark_summary.md`, `scripts/benchmark_summary.json` | 150-run results: median/IQR, gate-pass rates, paired differences, verification block |
 | `scripts/benchmark_results.json` | Per-run benchmark results (150 complete cells, identical cells across methods) |
@@ -69,15 +69,15 @@ postprocessing to every generator, and the adversarial classifier derives
 
 ## Robustness benchmark (150 runs)
 
-`scripts/run_benchmark.py` runs 7 methods on 3 independent 4000-row datasets
-(seeds 42/43/44, one stratified 80/20 split each) with 5 method seeds
-(7/13/21/42/99): CTGAN grid (4 configs), empirical quantile, strict Gaussian
-copula, parametric lognormal, SDV `GaussianCopulaSynthesizer` (2.2.1, model RNG
-set per seed — SDV otherwise uses a fixed seed 73251), stratified bootstrap and
-independent true-law samples. All runs share the same train/test cells; each
-generator gets the same postprocessing; raw and postprocessed rule violations
-are recorded separately. SDV runs are reproducible per seed (checksums checked
-for duplicates).
+`scripts/run_benchmark.py` runs 10 generator rows — the CTGAN grid (4 configs)
+plus 6 baselines: empirical quantile, strict Gaussian copula, parametric
+lognormal, SDV `GaussianCopulaSynthesizer` (2.2.1, model RNG set per seed — SDV
+otherwise uses a fixed seed 73251), stratified bootstrap, independent true-law
+samples — on 3 independent 4000-row datasets (seeds 42/43/44, one stratified
+80/20 split each) × 5 seeds (7/13/21/42/99) = 150 runs. All runs share the same
+train/test cells; each generator gets the same postprocessing; raw and
+postprocessed rule violations are recorded separately. SDV runs are reproducible
+per seed (checksums checked for duplicates).
 
 Verification (finalizer exit 0): 150/150 complete cells, 0 unresolved failures,
 0 duplicate sample checksums, 0 postprocessing violations, paired comparisons on
@@ -91,14 +91,24 @@ Headline results (median over 15 cells):
   with train (value copying stays).
 - **Parametric lognormal**: KS 0.0413, gate 40%, 16.9% exact matches — paired KS
   difference vs empirical quantile −0.0087 (exploratory cluster CI
-  −0.0162…−0.0062) and lower value copying, close to the true-law baseline
-  (16.3%). `parametric_lognormal` edges the empirical quantile on fidelity and
-  clearly beats it on copying; the margin is modest and the CI is exploratory.
+  −0.0162…−0.0062), lower KS in 12/15 paired runs, lower max |drift| in 8/15,
+  lower exact-match share in 15/15; close to the true-law baseline (16.3%). For
+  this schema the fitted per-channel lognormal is the strongest practical
+  candidate; the margin is modest and the CI is exploratory.
+- **CTGAN tuning directionally helps**: `log+bs200+pac5` vs `log+bs200` — lower
+  KS in 11/15 paired runs, lower max |drift| in 12/15, median paired KS
+  improvement 0.0213, better median KS on all 3 datasets — but still 0% gate.
 - **Strict Gaussian copula**: KS 0.0375 but web drift +32.5% → 0% gate; 38.4%
-  exact matches. **SDV Gaussian copula**: KS 0.1338, 0% gate, 188 raw rule
-  violations per sample. **Stratified bootstrap**: 40% gate but 100% exact
-  copies. **True-law samples**: 67% gate — even the true law fails the gate
-  in 1/3 of 800-row samples, so gate rates must be read against that baseline.
+  exact matches. **SDV Gaussian copula**: KS 0.1338, 0% gate, median app drift
+  +327.9% / pos −63.7%, 188 raw rule violations per sample.
+  **Stratified bootstrap**: 33.3% gate (5/15) but 100% exact copies.
+- **True-law samples**: 67% gate; in the 5 failures, 4 violate the POS drift
+  threshold (only 2 violate KS) — channel-level mean noise, especially POS, is
+  the main rejection source, not just the KS floor.
+- **Boundary correction**: one bootstrap run with exact KS 0.05 (40/800) passed
+  via SciPy floating point; gate normalised to the k/n grid and corrected to
+  FAIL (pass rate 6/15 → 5/15). Gate classifications are re-checked by the
+  validator (`gate_mismatches` must be empty).
 
 Limitations: only 3 dataset clusters — the cluster-bootstrap CIs (27 ordered
 draws / 10 multiplicity patterns) are exploratory; no statistical-superiority

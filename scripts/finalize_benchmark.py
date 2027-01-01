@@ -45,6 +45,7 @@ def main():
         "missing_cells": len(v["missing_cells"]),
         "unexpected_cells": len(v["unexpected_cells"]),
         "invalid_runs": len(v["invalid_runs"]),
+        "gate_mismatches": len(v["gate_mismatches"]),
         "unique_cells": v["unique_cells"],
         "all_rows_complete": v["all_rows_complete"],
         "unresolved_failures": v["unresolved_failures"],
@@ -59,6 +60,8 @@ def main():
         print("UNEXPECTED_CELLS:", json.dumps(v["unexpected_cells"])[:2000], flush=True)
     if v["invalid_runs"]:
         print("INVALID_RUNS:", json.dumps(v["invalid_runs"])[:2000], flush=True)
+    if v["gate_mismatches"]:
+        print("GATE_MISMATCHES:", json.dumps(v["gate_mismatches"])[:2000], flush=True)
     print("VERIFICATION:", json.dumps(checks, sort_keys=True), flush=True)
     print("VERIFICATION_OK" if ok else "VERIFICATION_FAILED", flush=True)
     return 0 if ok else 1
