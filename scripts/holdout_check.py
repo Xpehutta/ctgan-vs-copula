@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """holdout_check.py — 80/20 holdout: copula, parametric-marginal baseline, CTGAN (3 seeds).
 
-Note (review 2027-01-01): copula_sample() is an empirical-quantile transform for
+Note (review 2027-01-01): emp_quantile_sample() is an empirical-quantile transform for
 amount + an empirical P(channel | amount-decile) pool for channel — not a joint
 Gaussian copula (see scripts/copula_strict.py for a strict Gaussian copula).
 
@@ -70,7 +70,7 @@ def evaluate(syn, test, train, tag):
     return out
 
 
-def copula_sample(train, n, seed, parametric=False):
+def emp_quantile_sample(train, n, seed, parametric=False):
     rng = np.random.default_rng(seed)
     ch = train["channel"].to_numpy()
     a = train["amount"].to_numpy()
@@ -143,16 +143,16 @@ def main():
     results = {"split": {"n_train": len(train), "n_test": len(test)}, "runs": []}
 
     for seed in range(5):
-        s = copula_sample(train, len(test), seed)
-        r = evaluate(s, test, train, f"copula_empirical_s{seed}")
+        s = emp_quantile_sample(train, len(test), seed)
+        r = evaluate(s, test, train, f"emp_quantile_binned_s{seed}")
         results["runs"].append(r)
-    cp = copula_sample(train, len(test), 0, parametric=True)
-    r = evaluate(cp, test, train, "copula_parametric_marginals")
+    cp = emp_quantile_sample(train, len(test), 0, parametric=True)
+    r = evaluate(cp, test, train, "emp_quantile_parametric")
     results["runs"].append(r)
-    results["adv_auc"] = {"copula_parametric": adv_auc(test, cp, "copula_parametric")}
+    results["adv_auc"] = {"emp_quantile_parametric": adv_auc(test, cp, "emp_quantile_parametric")}
 
-    s = copula_sample(train, len(test), 0)
-    results["adv_auc"]["copula_empirical"] = adv_auc(test, s, "copula_empirical")
+    s = emp_quantile_sample(train, len(test), 0)
+    results["adv_auc"]["emp_quantile_binned"] = adv_auc(test, s, "emp_quantile_binned")
 
     # true-process samples as sampling-noise / baseline reference
     for seed in range(3):
