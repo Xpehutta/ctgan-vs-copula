@@ -52,7 +52,9 @@ def violations(s):
     invalid_amount = ~np.isfinite(amt) | (amt < MIN_AMOUNT)
     bad_flag_value = ~big_num.isin([0, 1])
     valid_flag = ~bad_flag_value
-    big = big_num.fillna(-1).astype(int).to_numpy()
+    # .where() replaces NaN and ±inf before the integer cast (review 2027-01-01:
+    # astype(int) raises on inf, hiding the audit result)
+    big = big_num.where(valid_flag, -1).astype(int).to_numpy()
 
     small_flagged_big = int((valid_flag & (amt <= BIG_THRESHOLD) & (big == 1)).sum())
     big_flagged_small = int((valid_flag & (amt > BIG_THRESHOLD) & (big == 0)).sum())

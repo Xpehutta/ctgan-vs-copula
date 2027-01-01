@@ -1,3 +1,5 @@
 .venv/
 __pycache__/
 *.pyc
+scripts/experiment_runs.json.lock
+scripts/experiment_runs.json.*.tmp

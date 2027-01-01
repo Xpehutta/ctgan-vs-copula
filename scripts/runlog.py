@@ -6,11 +6,19 @@ training script updated, so re-running a training script could leave old KS/drif
 values in the plots. record_run() upserts one run (metrics, config, seed, sample
 checksum, timestamp) into that file; check_sample() lets the plot script detect
 that a sample file changed after the metrics were recorded.
+
+Concurrency (review 2027-01-01, second pass): parallel multi-seed experiments must
+not lose each other's rows. record_run() takes an exclusive flock on
+<path>.lock, re-reads the file inside the lock and replaces it atomically
+(temp file + fsync + os.replace), so concurrent writers serialise and an
+interrupted write cannot truncate the results file.
 """
 import datetime
+import fcntl
 import hashlib
 import json
 import os
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNS_PATH = os.path.join(HERE, "experiment_runs.json")
@@ -29,17 +37,31 @@ def frame_sha256(df):
     return hashlib.sha256(df.to_csv(index=False).encode("utf-8")).hexdigest()
 
 
+def _write_atomic(path, data):
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
 def record_run(name, metrics, *, method=None, seed=None, config=None,
                sample_path=None, sample_sha256=None, source=None, path=None):
     """Upsert one run into experiment_runs.json and return the entry.
 
     metrics needs ks and drift ({channel: relative_drift}); tv_chan and gate_pass
     are optional. config is merged as top-level fields (epochs, batch_size, ...).
+    Safe for concurrent writers: exclusive flock + atomic replace.
     """
     path = path or RUNS_PATH
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-
     entry = {"name": name}
     if method:
         entry["method"] = method
@@ -60,17 +82,21 @@ def record_run(name, metrics, *, method=None, seed=None, config=None,
     entry["source"] = source or "runlog.record_run"
     entry["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    runs = data.setdefault("runs", [])
-    for i, old in enumerate(runs):
-        if old.get("name") == name:
-            runs[i] = entry
-            break
-    else:
-        runs.append(entry)
-
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    with open(path + ".lock", "a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            runs = data.setdefault("runs", [])
+            for i, old in enumerate(runs):
+                if old.get("name") == name:
+                    runs[i] = entry
+                    break
+            else:
+                runs.append(entry)
+            _write_atomic(path, data)
+        finally:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
     return entry
 
 

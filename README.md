@@ -18,7 +18,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | Path | What it is |
 |---|---|
 | `article.md` | Write-up (Russian) — the Habr article: https://habr.com/ (link TBD) |
-| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 7) |
+| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 8) |
 | `synth_results.png`, `seed_vs_config.png`, `ecdf_ks.png`, `value_copy.png` | Figures for the article |
 | `scripts/ctgan_synth_demo.py` | Ground-truth generator (seed 42) + baseline CTGAN sample |
 | `scripts/ctgan_synth_tuned.py` | Tuning grid: log1p, batch 500→200, pac 10→5 |
@@ -33,7 +33,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
 | `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
 | `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
-| `tests/test_gates.py` | Unit tests for gates, business rules and runlog (9 tests) |
+| `tests/test_gates.py` | Unit tests for gates, business rules and runlog (12 tests) |
 | `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
 
 ## Reproduce
@@ -42,15 +42,17 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
+# experiment commands first (they persist metrics into experiment_runs.json) ...
 python scripts/ctgan_synth_demo.py      # ~5–10 min on CPU, writes synth_transactions.csv
 python scripts/ctgan_synth_tuned.py
 python scripts/ctgan_vs_copula.py
 python scripts/ctgan_10rows_demo.py
 python scripts/holdout_check.py
-python scripts/plot_synth_results.py
-python scripts/plot_habr_figs.py
 python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
 python scripts/audit_synth_rules.py  # business-rule audit of synth_transactions.csv (raw vs postprocessed)
+# ... then figures and checks, so plots reflect the latest measurements
+python scripts/plot_synth_results.py
+python scripts/plot_habr_figs.py
 python -m unittest discover -s tests -v  # gates, business rules, runlog
 ```
 

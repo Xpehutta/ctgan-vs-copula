@@ -55,17 +55,20 @@ def evaluate(real, syn, tag):
             "drift": {k: float(v) for k, v in drifts.items()}, "gate_pass": ok}
 
 
-def run(tag, use_log=False, **kw):
+def run(tag, seed=42, use_log=False, **kw):
     from ctgan import CTGAN
     import torch
 
-    torch.manual_seed(42)   # CTGAN trains on PyTorch RNG; seed it for reproducibility
+    # seed BOTH generators for every configuration (review 2027-01-01: NumPy was
+    # seeded once at import, so later runs depended on the order they were executed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
     train = df.copy()
     if use_log:
         train["amount"] = np.log1p(train["amount"])
     t0 = time.time()
     epochs = kw.pop("epochs", 300)
-    config = {"epochs": epochs, **kw}
+    config = {"epochs": epochs, "log_transform": use_log, **kw}
     m = CTGAN(epochs=epochs, enable_gpu=False, verbose=False, **kw)
     m.fit(train, ["channel", "is_big"])
     syn = m.sample(N)
@@ -73,7 +76,7 @@ def run(tag, use_log=False, **kw):
         syn["amount"] = np.expm1(syn["amount"]).clip(lower=0).round(2)
     print(f"  ({tag}: {time.time()-t0:.0f}s)", flush=True)
     metrics = evaluate(df, syn, tag)
-    record_run(PLOT_NAMES.get(tag, tag), metrics, method="ctgan", seed=42,
+    record_run(PLOT_NAMES.get(tag, tag), metrics, method="ctgan", seed=seed,
                config=config, sample_sha256=frame_sha256(syn),
                source="scripts/ctgan_synth_tuned.py")
     return metrics

@@ -4,6 +4,7 @@
 Run:  ~/opt/ctgan-venv/bin/python -m unittest discover -s tests -v
 """
 import json
+import multiprocessing
 import os
 import sys
 import tempfile
@@ -72,6 +73,23 @@ class TestBusinessRules(unittest.TestCase):
         self.assertEqual(v["bad_is_big_value"], 1)
         self.assertEqual(v["any_rule_violation"], 1)
 
+    def test_infinite_flag_does_not_crash_audit(self):
+        # review 2027-01-01: inf in is_big must be reported, not raise in astype(int)
+        df = pd.DataFrame({"amount": [10.0, 300.0, 50.0, 60.0],
+                           "is_big": [0, 1, float("inf"), float("-inf")]})
+        v = violations(df)
+        self.assertEqual(v["bad_is_big_value"], 2)
+        self.assertEqual(v["any_rule_violation"], 2)
+
+    def test_infinite_amount_is_invalid(self):
+        df = pd.DataFrame({"amount": [float("inf"), 10.0], "is_big": [0, 0]})
+        self.assertEqual(violations(df)["invalid_amount"], 1)
+
+
+def _record_worker(args):
+    path, i = args
+    runlog.record_run(f"r{i}", {"ks": 0.01 * i, "drift": {"web": 0.0}}, path=path)
+
 
 class TestRunlog(unittest.TestCase):
     def _tmp_runs(self):
@@ -80,6 +98,24 @@ class TestRunlog(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"runs": []}, f)
         return path
+
+    def test_concurrent_writers_do_not_lose_runs(self):
+        runs_path = self._tmp_runs()
+        try:
+            ctx = multiprocessing.get_context("fork")
+            with ctx.Pool(4) as pool:
+                pool.map(_record_worker, [(runs_path, i) for i in range(8)])
+            with open(runs_path, encoding="utf-8") as f:
+                data = json.load(f)
+            names = sorted(r["name"] for r in data["runs"])
+            self.assertEqual(names, sorted(f"r{i}" for i in range(8)))
+            leftovers = [f for f in os.listdir(os.path.dirname(runs_path))
+                         if f.startswith(os.path.basename(runs_path) + ".") and f.endswith(".tmp")]
+            self.assertEqual(leftovers, [])
+        finally:
+            for suffix in ("", ".lock"):
+                if os.path.exists(runs_path + suffix):
+                    os.unlink(runs_path + suffix)
 
     def test_record_run_upserts_with_checksum(self):
         runs_path = self._tmp_runs()
