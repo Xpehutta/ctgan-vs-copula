@@ -1,0 +1,13 @@
+-- Order matters: identities are generated in file order from 1; children reference those ids.
+\copy fsl.channel (channel_code, channel_name) FROM 'data/channel.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.location (country_code, region, city, street_address, postal_code, latitude, longitude) FROM 'data/location.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.party (party_type, display_name, birth_date) FROM 'data/party.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.organization (party_id, legal_form, industry_code, registration_no, parent_party_id) FROM 'data/organization.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.party_location (party_id, location_id, location_type, is_primary, valid_from, valid_to) FROM 'data/party_location.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.product (product_code, product_name, product_type, currency, is_active) FROM 'data/product.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.product_feature (product_id, feature_code, feature_value, valid_from, valid_to) FROM 'data/product_feature.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.campaign (campaign_code, campaign_name, channel_id, start_date, end_date) FROM 'data/campaign.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.campaign_party (campaign_id, party_id, response_code, responded_at) FROM 'data/campaign_party.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.arrangement (arrangement_no, product_id, currency, status, opened_on, closed_on) FROM 'data/arrangement.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.arrangement_party (arrangement_id, party_id, party_role, share_pct, valid_from, valid_to) FROM 'data/arrangement_party.csv' WITH (FORMAT csv, HEADER true)
+\copy fsl.event (event_type, event_ts, arrangement_id, party_id, channel_id, amount, currency, direction, description) FROM 'data/event.csv' WITH (FORMAT csv, HEADER true)

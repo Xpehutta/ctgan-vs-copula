@@ -4,3 +4,4 @@ __pycache__/
 scripts/*.json.lock
 scripts/*.json.*.tmp
 fsldm/synthetic/data/
+fsldm/preprod/.local/

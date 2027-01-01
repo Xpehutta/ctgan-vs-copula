@@ -151,16 +151,9 @@ def sample_true_law(n, rng):
     return np.asarray(codes)[indices], amounts
 
 
-def generate(args):
-    for key in ("persons", "locations", "arrangements", "events"):
-        if getattr(args, key) < 1:
-            raise ValueError(f"--{key} must be positive")
-    if args.orgs < 0 or args.seed < 0:
-        raise ValueError("--orgs and --seed must be nonnegative")
-    rng = np.random.default_rng(args.seed)
+def write_dimensions(args, rng):
+    """Write shared reference, party and campaign tables in identity order."""
     out = args.out
-    os.makedirs(out, exist_ok=True)
-
     # ---------------- channels ------------------------------------------------
     channel_rows = [(code, name) for code, name in CHANNELS]
     write_csv(os.path.join(out, "channel.csv"), ["channel_code", "channel_name"], channel_rows)
@@ -268,6 +261,28 @@ def generate(args):
         member_rows.append((campaign + 1, person + 1, response, tsstr(rng, start, end)))
     write_csv(os.path.join(out, "campaign_party.csv"),
               ["campaign_id", "party_id", "response_code", "responded_at"], member_rows)
+
+    return {
+        "party": len(party_rows), "organization": len(org_rows), "location": len(location_rows),
+        "party_location": len(party_location_rows), "product": len(product_rows),
+        "product_feature": len(feature_rows), "channel": len(channel_rows),
+        "campaign": len(campaign_rows), "campaign_party": len(member_rows),
+    }
+
+
+def generate(args):
+    for key in ("persons", "locations", "arrangements", "events"):
+        if getattr(args, key) < 1:
+            raise ValueError(f"--{key} must be positive")
+    if args.orgs < 0 or args.seed < 0:
+        raise ValueError("--orgs and --seed must be nonnegative")
+    rng = np.random.default_rng(args.seed)
+    out = args.out
+    os.makedirs(out, exist_ok=True)
+
+    counts = write_dimensions(args, rng)
+    n_persons = args.persons
+    org_party_ids = range(n_persons + 1, n_persons + args.orgs + 1)
 
     # ---------------- arrangements + roles ------------------------------------
     arrangement_rows = []
@@ -410,10 +425,7 @@ def generate(args):
             "amount_law": "LogNormal(ln(base), sigma=0.9); base WEB=60, APP=25, POS=400 RUB; USD/80",
         },
         "counts": {
-            "party": len(party_rows), "organization": len(org_rows), "location": len(location_rows),
-            "party_location": len(party_location_rows), "product": len(product_rows),
-            "product_feature": len(feature_rows), "channel": len(channel_rows),
-            "campaign": len(campaign_rows), "campaign_party": len(member_rows),
+            **counts,
             "arrangement": len(arrangement_rows), "arrangement_party": len(arrangement_party_rows),
             "event": len(event_rows), "transactions_rub": len(txn_amounts),
         },
