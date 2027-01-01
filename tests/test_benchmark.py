@@ -79,6 +79,10 @@ class TestFingerprintAndResume(unittest.TestCase):
             self.assertEqual(data["experiment_fingerprint"],
                              rb.experiment_fingerprint(data["experiment_config"]))
             self.assertNotEqual(data["experiment_fingerprint"], legacy_fp)
+            self.assertEqual(data["migration"]["original_fingerprint"], legacy_fp)
+            self.assertEqual(data["migration"]["from_version"], 1)
+            self.assertEqual(data["migration"]["to_version"], 2)
+            self.assertEqual(data["migration"]["dependency_source"], "migration_environment")
             _, changed2 = rb.migrate_results_file(path)
             self.assertFalse(changed2)
         finally:
@@ -179,6 +183,131 @@ class TestSummary(unittest.TestCase):
         self.assertIn("duplicate sample checksums", rb.summary_markdown(s))
         self.assertIn("exploratory", rb.summary_markdown(s))
         self.assertIn("vs empirical_quantile", rb.summary_markdown(s))
+        self.assertIn("2 dataset(s)", rb.summary_markdown(s))
+        self.assertIn("4 ordered bootstrap draws", rb.summary_markdown(s))
+        self.assertIn("3 multiplicity pattern(s)", rb.summary_markdown(s))
+
+
+class TestPublicationVerification(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "bench.json")
+        self.cfg = rb.experiment_config((101,), (1,))
+        self.fp = rb.experiment_fingerprint(self.cfg)
+        rb.ensure_results_file(self.path, self.cfg, self.fp)
+        self.rows = list(self.cfg["fast_methods"]) + list(self.cfg["configs"])
+
+    def tearDown(self):
+        for suffix in ("", ".lock"):
+            if os.path.exists(self.path + suffix):
+                os.unlink(self.path + suffix)
+
+    def _add(self, name, *, seed=1, sample_sha=None, extra=None, ks=0.1, drift=None):
+        metrics = {"ks": ks, "tv_chan": 0.01,
+                   "drift": drift if drift is not None else {"web": 0.05, "app": 0.0, "pos": -0.05},
+                   "gate_pass": False}
+        if sample_sha is None:
+            sample_sha = f"sha-{name}-{seed}"
+        if extra is None:
+            extra = dict(EXTRA)
+        method = "ctgan" if name.startswith("ctgan:") else name
+        record_run(f"{name}|split101|seed{seed}", metrics, method=method, seed=seed,
+                   config={"config_name": name, "split_seed": 101},
+                   sample_sha256=sample_sha, extra=extra, path=self.path)
+
+    def _populate(self, skip=()):
+        for name in self.rows:
+            if name not in skip:
+                self._add(name)
+
+    def _summary(self):
+        s = rb.summarize(self.path)
+        s["completed_runs"] = s["verification"]["cells_recorded"]
+        return s
+
+    def test_all_valid_runs_pass(self):
+        self._populate()
+        s = self._summary()
+        v = s["verification"]
+        self.assertTrue(v["complete_cells"])
+        self.assertEqual(v["expected_cells"], 10)
+        self.assertEqual(v["cells_recorded"], 10)
+        self.assertEqual(v["invalid_runs"], [])
+        self.assertEqual(v["missing_cells"], [])
+        self.assertTrue(rb.publishable(s))
+
+    def test_only_fast_methods_fail(self):
+        for name in self.cfg["fast_methods"]:
+            self._add(name)
+        s = self._summary()
+        v = s["verification"]
+        self.assertFalse(v["complete_cells"])
+        self.assertEqual(v["cells_recorded"], 6)
+        self.assertEqual(len(v["missing_cells"]), 4)
+        self.assertFalse(rb.publishable(s))
+
+    def test_empty_results_fail(self):
+        s = self._summary()
+        self.assertFalse(s["verification"]["complete_cells"])
+        self.assertEqual(len(s["verification"]["missing_cells"]), 10)
+        self.assertFalse(rb.publishable(s))
+
+    def test_one_config_missing(self):
+        self._populate(skip=("ctgan:log+bs200+pac5",))
+        s = self._summary()
+        self.assertFalse(s["verification"]["complete_cells"])
+        self.assertEqual(s["verification"]["missing_cells"], [["ctgan:log+bs200+pac5", 101, 1]])
+        self.assertFalse(rb.publishable(s))
+
+    def test_unexpected_seed_replacing_expected(self):
+        self._populate(skip=("empirical_quantile",))
+        self._add("empirical_quantile", seed=2)
+        s = self._summary()
+        v = s["verification"]
+        self.assertFalse(v["complete_cells"])
+        self.assertEqual(v["missing_cells"], [["empirical_quantile", 101, 1]])
+        self.assertEqual(v["unexpected_cells"], [["empirical_quantile", 101, 2]])
+        self.assertFalse(rb.publishable(s))
+
+    def test_missing_sample_checksum_fails(self):
+        self._populate()
+        self._add("empirical_quantile", sample_sha="")
+        s = self._summary()
+        self.assertTrue(s["verification"]["complete_cells"])
+        self.assertEqual([x["name"] for x in s["verification"]["invalid_runs"]],
+                         ["empirical_quantile|split101|seed1"])
+        self.assertIn("sample_sha256", s["verification"]["invalid_runs"][0]["problems"])
+        self.assertFalse(rb.publishable(s))
+
+    def test_missing_post_violation_count_fails(self):
+        self._populate()
+        extra = dict(EXTRA)
+        extra.pop("rule_violations_post")
+        self._add("empirical_quantile", extra=extra)
+        s = self._summary()
+        self.assertIn("rule_violations_post", s["verification"]["invalid_runs"][0]["problems"])
+        self.assertFalse(rb.publishable(s))
+
+    def test_nonfinite_metrics_fail(self):
+        self._populate()
+        self._add("empirical_quantile", ks=float("nan"))
+        s = self._summary()
+        self.assertIn("ks", s["verification"]["invalid_runs"][0]["problems"])
+        self._add("empirical_quantile", drift={"web": float("inf"), "app": 0.0, "pos": -0.05})
+        s = self._summary()
+        self.assertIn("drift.web", s["verification"]["invalid_runs"][0]["problems"])
+        self.assertFalse(rb.publishable(s))
+
+    def test_failed_attempt_then_retry_passes(self):
+        rb.record_failure(self.path, "empirical_quantile|split101|seed1", "RuntimeError: boom",
+                          method="empirical_quantile", seed=1,
+                          config={"config_name": "empirical_quantile", "split_seed": 101})
+        self._populate()
+        s = self._summary()
+        self.assertTrue(s["verification"]["complete_cells"])
+        self.assertEqual(s["verification"]["unresolved_failures"], 0)
+        self.assertEqual(s["verification"]["historical_failures"], 1)
+        self.assertTrue(rb.publishable(s))
 
 
 class TestSdvSeeding(unittest.TestCase):

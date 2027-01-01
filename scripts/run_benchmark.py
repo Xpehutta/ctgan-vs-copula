@@ -31,9 +31,11 @@ import fcntl
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import platform
 import time
+from math import comb
 from pathlib import Path
 
 import numpy as np
@@ -195,6 +197,14 @@ def migrate_results_file(path):
             data["experiment_config"] = upgraded
             data["experiment_fingerprint"] = experiment_fingerprint(upgraded)
             data.setdefault("failures", [])
+            # review 2027-01-01: keep provenance — dependencies were filled from the migration env
+            data["migration"] = {
+                "original_fingerprint": stored,
+                "from_version": 1,
+                "to_version": 2,
+                "dependency_source": "migration_environment",
+                "migrated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
             _write_atomic(path, data)
             return data, True
         finally:
@@ -474,6 +484,44 @@ def cluster_bootstrap_ci(by_split, n_boot=2000, seed=7):
     return [round(float(np.quantile(stats, 0.025)), 4), round(float(np.quantile(stats, 0.975)), 4)]
 
 
+def ci_note_for(n_datasets):
+    """Dynamic explanation of the cluster-bootstrap limits for n datasets."""
+    n = int(n_datasets)
+    draws = n ** n if n > 0 else 0
+    patterns = comb(2 * n - 1, n) if n >= 1 else 0
+    return (f"Cluster bootstrap resamples the {n} dataset(s) only: {draws} ordered bootstrap "
+            f"draws and {patterns} multiplicity pattern(s). These intervals are exploratory — "
+            "do not claim statistical superiority from them; prefer adding independent datasets "
+            "over adding method seeds.")
+
+
+def _finite_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+
+
+def validate_run_entry(r):
+    """Return a list of missing/invalid publication fields for one successful run."""
+    problems = []
+    if not isinstance(r.get("sample_sha256"), str) or not r.get("sample_sha256"):
+        problems.append("sample_sha256")
+    for key in ("ks", "tv_chan", "exact_vs_train", "exact_vs_test"):
+        if not _finite_number(r.get(key)):
+            problems.append(key)
+    dr = r.get("drift")
+    if not isinstance(dr, dict):
+        problems.append("drift")
+    else:
+        for c in CHANNELS:
+            if not _finite_number(dr.get(c)):
+                problems.append(f"drift.{c}")
+    if not isinstance(r.get("gate_pass"), bool):
+        problems.append("gate_pass")
+    for key in ("rule_violations_raw", "rule_violations_post"):
+        if key not in r or not isinstance(r.get(key), int) or isinstance(r.get(key), bool):
+            problems.append(key)
+    return problems
+
+
 def summarize(results_path):
     with open(results_path, encoding="utf-8") as f:
         data = json.load(f)
@@ -510,10 +558,7 @@ def summarize(results_path):
         "experiment_fingerprint": data.get("experiment_fingerprint"),
         "design": cfg.get("design"),
         "thresholds": {"KS_MAX": KS_MAX, "DRIFT_MAX": DRIFT_MAX},
-        "ci_note": ("Cluster bootstrap resamples the datasets only. With 3 independent datasets "
-                    "there are 27 ordered bootstrap draws and 10 multiplicity patterns, so these "
-                    "intervals are exploratory: do not claim statistical superiority from them; "
-                    "prefer adding independent datasets over adding method seeds."),
+        "ci_note": ci_note_for(len(cfg.get("split_seeds") or SPLIT_SEEDS)),
         "rows": {},
         "duplicate_sample_checksums": [],
         "paired_differences": [],
@@ -595,15 +640,37 @@ def summarize(results_path):
                 "max_abs_drift_diff_ci95_cluster": cluster_bootstrap_ci(dmax),
             })
 
-    expected_paired = planned_per_row
-    cells = {(row_key(r), r.get("split_seed"), r.get("seed")) for r in runs}
+    # Expected cells come from the stored experiment configuration, NOT from whatever rows
+    # happen to be present (review 2027-01-01: deriving expected from present rows made the
+    # publication gate pass for an interrupted benchmark).
+    expected_methods = list(cfg.get("fast_methods", [])) + list(cfg.get("configs", {}).keys())
+    expected = {(m, s, sd)
+                for m in expected_methods
+                for s in (cfg.get("split_seeds") or [])
+                for sd in (cfg.get("seeds") or [])}
+    actual = {(row_key(r), r.get("split_seed"), r.get("seed")) for r in runs}
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    invalid_runs = []
+    for r in runs:
+        probs = validate_run_entry(r)
+        if probs:
+            invalid_runs.append({"name": r.get("name"), "problems": probs})
+    expected_paired = (len(cfg.get("seeds") or []) * len(cfg.get("split_seeds") or [])
+                       if cfg.get("split_seeds") and cfg.get("seeds") else planned_per_row)
     summary["verification"] = {
-        "unique_cells": len(cells) == len(runs),
-        "cells_recorded": len(cells),
+        "expected_cells": len(expected),
+        "cells_recorded": len(actual),
+        "unique_cells": len(actual) == len(runs),
+        "complete_cells": bool(expected) and actual == expected and len(runs) == len(expected),
+        "missing_cells": [list(x) for x in missing],
+        "unexpected_cells": [list(x) for x in unexpected],
+        "invalid_runs": invalid_runs,
         "planned_per_row": planned_per_row,
         "all_rows_complete": (all(v["runs"] == planned_per_row for v in summary["rows"].values())
                               if planned_per_row else None),
-        "post_violations_total": int(sum(r.get("rule_violations_post", 0) for r in runs)),
+        "post_violations_total": int(sum(r.get("rule_violations_post", 0) for r in runs
+                                       if isinstance(r.get("rule_violations_post"), int))),
         "raw_violation_runs": int(sum(1 for r in runs if r.get("rule_violations_raw", 0) > 0)),
         "unresolved_failures": len(failures_unresolved),
         "historical_failures": len(failures_historical),
@@ -613,6 +680,17 @@ def summarize(results_path):
                                     for p in summary["paired_differences"]) if expected_paired else None),
     }
     return summary
+
+
+def publishable(summary):
+    """Publication gate: complete configuration-derived cells, valid runs, no duplicates."""
+    v = summary["verification"]
+    completed = summary.get("completed_runs", len(summary.get("rows", {})))
+    return bool(v["complete_cells"] and v["unique_cells"] and not v["invalid_runs"]
+                and v["unresolved_failures"] == 0 and v["duplicate_checksum_groups"] == 0
+                and v["post_violations_total"] == 0 and v["paired_all_complete"]
+                and v["cells_recorded"] == v["expected_cells"]
+                and completed == v["expected_cells"])
 
 
 def summary_md_path(sum_path):

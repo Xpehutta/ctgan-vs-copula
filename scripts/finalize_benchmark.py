@@ -29,8 +29,7 @@ def main():
 
     summary = rb.summarize(args.results)
     summary["completed_runs"] = len(data.get("runs", []))
-    planned_per_row = summary["verification"].get("planned_per_row") or 0
-    summary["planned_runs"] = planned_per_row * len(summary["rows"])
+    summary["planned_runs"] = summary["verification"].get("expected_cells", 0)
     rb._write_atomic(args.summary, summary)
     md = rb.summary_markdown(summary)
     md_path = rb.summary_md_path(args.summary)
@@ -40,18 +39,26 @@ def main():
 
     v = summary["verification"]
     checks = {
-        "unique_cells": v["unique_cells"],
+        "expected_cells": v["expected_cells"],
         "cells_recorded": v["cells_recorded"],
-        "planned_cells": (summary["planned_runs"]),
+        "complete_cells": v["complete_cells"],
+        "missing_cells": len(v["missing_cells"]),
+        "unexpected_cells": len(v["unexpected_cells"]),
+        "invalid_runs": len(v["invalid_runs"]),
+        "unique_cells": v["unique_cells"],
         "all_rows_complete": v["all_rows_complete"],
         "unresolved_failures": v["unresolved_failures"],
         "duplicate_checksum_groups": v["duplicate_checksum_groups"],
         "post_violations_total": v["post_violations_total"],
         "paired_all_complete": v["paired_all_complete"],
     }
-    ok = bool(v["unique_cells"] and v["all_rows_complete"] and v["unresolved_failures"] == 0
-              and v["duplicate_checksum_groups"] == 0 and v["post_violations_total"] == 0
-              and v["paired_all_complete"] and summary["completed_runs"] == summary["planned_runs"])
+    ok = rb.publishable(summary)
+    if v["missing_cells"]:
+        print("MISSING_CELLS:", json.dumps(v["missing_cells"])[:2000], flush=True)
+    if v["unexpected_cells"]:
+        print("UNEXPECTED_CELLS:", json.dumps(v["unexpected_cells"])[:2000], flush=True)
+    if v["invalid_runs"]:
+        print("INVALID_RUNS:", json.dumps(v["invalid_runs"])[:2000], flush=True)
     print("VERIFICATION:", json.dumps(checks, sort_keys=True), flush=True)
     print("VERIFICATION_OK" if ok else "VERIFICATION_FAILED", flush=True)
     return 0 if ok else 1
