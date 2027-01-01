@@ -1,0 +1,734 @@
+{
+  "n_runs": 150,
+  "n_failures": 0,
+  "n_failures_unresolved": 0,
+  "n_failures_historical": 0,
+  "experiment_fingerprint": "dde5c0ce1247f18daa75814d995fb4d7b488399536882a36222c8f3440880fe5",
+  "design": "3 independent 4000-row datasets (dataset seeds in split_seeds), each with one stratified 80/20 split (random_state = dataset seed); shared across methods; method seeds in seeds",
+  "thresholds": {
+    "KS_MAX": 0.05,
+    "DRIFT_MAX": 0.2
+  },
+  "ci_note": "Cluster bootstrap resamples the 3 dataset(s) only: 27 ordered bootstrap draws and 10 multiplicity pattern(s). These intervals are exploratory — do not claim statistical superiority from them; prefer adding independent datasets over adding method seeds.",
+  "rows": {
+    "empirical_quantile": {
+      "method": "empirical_quantile",
+      "config": "empirical_quantile",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.0475,
+        "q1": 0.04,
+        "q3": 0.0644
+      },
+      "ks_ci95_cluster": [
+        0.04,
+        0.0613
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.1166,
+        "q1": 0.0129,
+        "q3": 0.1613
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.1849,
+        "q1": 0.123,
+        "q3": 0.2319
+      },
+      "gate_pass_rate": 0.4,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.37,
+        "q1": 0.3638,
+        "q3": 0.3919
+      },
+      "ks_median_by_split": {
+        "42": 0.04,
+        "43": 0.0475,
+        "44": 0.0613
+      }
+    },
+    "strict_gaussian_copula": {
+      "method": "strict_gaussian_copula",
+      "config": "strict_gaussian_copula",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.0375,
+        "q1": 0.03,
+        "q3": 0.0444
+      },
+      "ks_ci95_cluster": [
+        0.0325,
+        0.0413
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.3245,
+        "q1": 0.2298,
+        "q3": 0.41
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.3245,
+        "q1": 0.2742,
+        "q3": 0.41
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.3837,
+        "q1": 0.3707,
+        "q3": 0.3862
+      },
+      "ks_median_by_split": {
+        "42": 0.0413,
+        "43": 0.0325,
+        "44": 0.04
+      }
+    },
+    "parametric_lognormal": {
+      "method": "parametric_lognormal",
+      "config": "parametric_lognormal",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.0413,
+        "q1": 0.0338,
+        "q3": 0.0507
+      },
+      "ks_ci95_cluster": [
+        0.04,
+        0.05
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.0288,
+        "q1": -0.0686,
+        "q3": 0.074
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.173,
+        "q1": 0.1263,
+        "q3": 0.2211
+      },
+      "gate_pass_rate": 0.4,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.1688,
+        "q1": 0.1582,
+        "q3": 0.1794
+      },
+      "ks_median_by_split": {
+        "42": 0.04,
+        "43": 0.0413,
+        "44": 0.05
+      }
+    },
+    "sdv_gaussian_copula": {
+      "method": "sdv_gaussian_copula",
+      "config": "sdv_gaussian_copula",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.1338,
+        "q1": 0.1281,
+        "q3": 0.1381
+      },
+      "ks_ci95_cluster": [
+        0.1325,
+        0.1338
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.2751,
+        "q1": 0.1968,
+        "q3": 0.7022
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 3.279,
+        "q1": 3.0968,
+        "q3": 3.46
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 188.0,
+        "q1": 179.0,
+        "q3": 196.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.1275,
+        "q1": 0.1193,
+        "q3": 0.1387
+      },
+      "ks_median_by_split": {
+        "42": 0.1338,
+        "43": 0.1338,
+        "44": 0.1325
+      }
+    },
+    "stratified_bootstrap": {
+      "method": "stratified_bootstrap",
+      "config": "stratified_bootstrap",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.045,
+        "q1": 0.0419,
+        "q3": 0.0519
+      },
+      "ks_ci95_cluster": [
+        0.0425,
+        0.0513
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.0157,
+        "q1": -0.0539,
+        "q3": 0.0456
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.1812,
+        "q1": 0.1245,
+        "q3": 0.2065
+      },
+      "gate_pass_rate": 0.4,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 1.0,
+        "q1": 1.0,
+        "q3": 1.0
+      },
+      "ks_median_by_split": {
+        "42": 0.0513,
+        "43": 0.0425,
+        "44": 0.05
+      }
+    },
+    "true_law_sample": {
+      "method": "true_law_sample",
+      "config": "true_law_sample",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.0338,
+        "q1": 0.0312,
+        "q3": 0.0426
+      },
+      "ks_ci95_cluster": [
+        0.0325,
+        0.035
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.0045,
+        "q1": -0.0198,
+        "q3": 0.0711
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.1553,
+        "q1": 0.1124,
+        "q3": 0.1956
+      },
+      "gate_pass_rate": 0.667,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.1625,
+        "q1": 0.1588,
+        "q3": 0.1719
+      },
+      "ks_median_by_split": {
+        "42": 0.0325,
+        "43": 0.035,
+        "44": 0.0338
+      }
+    },
+    "ctgan:base-300": {
+      "method": "ctgan",
+      "config": "ctgan:base-300",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.1813,
+        "q1": 0.1719,
+        "q3": 0.2025
+      },
+      "ks_ci95_cluster": [
+        0.1763,
+        0.1887
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.4515,
+        "q1": 0.3035,
+        "q3": 0.767
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.4972,
+        "q1": 0.3375,
+        "q3": 0.7947
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 122.0,
+        "q1": 96.0,
+        "q3": 143.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.115,
+        "q1": 0.1094,
+        "q3": 0.1231
+      },
+      "ks_median_by_split": {
+        "42": 0.1887,
+        "43": 0.1763,
+        "44": 0.1887
+      }
+    },
+    "ctgan:log": {
+      "method": "ctgan",
+      "config": "ctgan:log",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.2037,
+        "q1": 0.1438,
+        "q3": 0.24
+      },
+      "ks_ci95_cluster": [
+        0.1388,
+        0.2363
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 1.6796,
+        "q1": 1.1215,
+        "q3": 2.2477
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 1.6796,
+        "q1": 1.1215,
+        "q3": 2.6029
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 132.0,
+        "q1": 82.5,
+        "q3": 158.5
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.1338,
+        "q1": 0.1263,
+        "q3": 0.1582
+      },
+      "ks_median_by_split": {
+        "42": 0.1388,
+        "43": 0.2037,
+        "44": 0.2363
+      }
+    },
+    "ctgan:log+bs200": {
+      "method": "ctgan",
+      "config": "ctgan:log+bs200",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.1663,
+        "q1": 0.1531,
+        "q3": 0.2006
+      },
+      "ks_ci95_cluster": [
+        0.1525,
+        0.1713
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 1.0119,
+        "q1": 0.8706,
+        "q3": 1.6622
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 1.0119,
+        "q1": 0.8706,
+        "q3": 1.7522
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 127.0,
+        "q1": 107.5,
+        "q3": 153.0
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.1363,
+        "q1": 0.13,
+        "q3": 0.1506
+      },
+      "ks_median_by_split": {
+        "42": 0.1525,
+        "43": 0.1713,
+        "44": 0.1663
+      }
+    },
+    "ctgan:log+bs200+pac5": {
+      "method": "ctgan",
+      "config": "ctgan:log+bs200+pac5",
+      "planned": 15,
+      "runs": 15,
+      "failures": 0,
+      "failures_historical": 0,
+      "completion_rate": 1.0,
+      "ks": {
+        "n": 15,
+        "median": 0.15,
+        "q1": 0.135,
+        "q3": 0.1638
+      },
+      "ks_ci95_cluster": [
+        0.1275,
+        0.1512
+      ],
+      "web_drift": {
+        "n": 15,
+        "median": 0.7474,
+        "q1": 0.5793,
+        "q3": 1.0416
+      },
+      "max_abs_drift": {
+        "n": 15,
+        "median": 0.7488,
+        "q1": 0.6865,
+        "q3": 1.0416
+      },
+      "gate_pass_rate": 0.0,
+      "raw_rule_violations": {
+        "n": 15,
+        "median": 105.0,
+        "q1": 84.0,
+        "q3": 124.5
+      },
+      "post_rule_violations": {
+        "n": 15,
+        "median": 0.0,
+        "q1": 0.0,
+        "q3": 0.0
+      },
+      "exact_vs_train": {
+        "n": 15,
+        "median": 0.14,
+        "q1": 0.1319,
+        "q3": 0.1462
+      },
+      "ks_median_by_split": {
+        "42": 0.145,
+        "43": 0.1512,
+        "44": 0.1275
+      }
+    }
+  },
+  "duplicate_sample_checksums": [],
+  "paired_differences": [
+    {
+      "row": "strict_gaussian_copula",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": -0.015,
+      "ks_diff_ci95_cluster": [
+        -0.02,
+        0.005
+      ],
+      "median_max_abs_drift_diff": 0.1423,
+      "max_abs_drift_diff_ci95_cluster": [
+        0.1272,
+        0.175
+      ]
+    },
+    {
+      "row": "parametric_lognormal",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": -0.0087,
+      "ks_diff_ci95_cluster": [
+        -0.0162,
+        -0.0062
+      ],
+      "median_max_abs_drift_diff": -0.0298,
+      "max_abs_drift_diff_ci95_cluster": [
+        -0.105,
+        0.0914
+      ]
+    },
+    {
+      "row": "sdv_gaussian_copula",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": 0.0862,
+      "ks_diff_ci95_cluster": [
+        0.0775,
+        0.0951
+      ],
+      "median_max_abs_drift_diff": 3.0972,
+      "max_abs_drift_diff_ci95_cluster": [
+        2.7475,
+        3.2963
+      ]
+    },
+    {
+      "row": "stratified_bootstrap",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": -0.0075,
+      "ks_diff_ci95_cluster": [
+        -0.0175,
+        0.0187
+      ],
+      "median_max_abs_drift_diff": -0.0006,
+      "max_abs_drift_diff_ci95_cluster": [
+        -0.1084,
+        0.1189
+      ]
+    },
+    {
+      "row": "true_law_sample",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": -0.0175,
+      "ks_diff_ci95_cluster": [
+        -0.0275,
+        -0.005
+      ],
+      "median_max_abs_drift_diff": -0.0338,
+      "max_abs_drift_diff_ci95_cluster": [
+        -0.1224,
+        0.0906
+      ]
+    },
+    {
+      "row": "ctgan:base-300",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": 0.1274,
+      "ks_diff_ci95_cluster": [
+        0.1213,
+        0.1288
+      ],
+      "median_max_abs_drift_diff": 0.3828,
+      "max_abs_drift_diff_ci95_cluster": [
+        0.2517,
+        0.8323
+      ]
+    },
+    {
+      "row": "ctgan:log",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": 0.1562,
+      "ks_diff_ci95_cluster": [
+        0.1188,
+        0.1763
+      ],
+      "median_max_abs_drift_diff": 1.4978,
+      "max_abs_drift_diff_ci95_cluster": [
+        0.8528,
+        1.9157
+      ]
+    },
+    {
+      "row": "ctgan:log+bs200",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": 0.1238,
+      "ks_diff_ci95_cluster": [
+        0.0988,
+        0.1325
+      ],
+      "median_max_abs_drift_diff": 0.8029,
+      "max_abs_drift_diff_ci95_cluster": [
+        0.7782,
+        1.1867
+      ]
+    },
+    {
+      "row": "ctgan:log+bs200+pac5",
+      "reference": "empirical_quantile",
+      "cells": 15,
+      "median_ks_diff": 0.1025,
+      "ks_diff_ci95_cluster": [
+        0.0662,
+        0.1038
+      ],
+      "median_max_abs_drift_diff": 0.5647,
+      "max_abs_drift_diff_ci95_cluster": [
+        0.5311,
+        0.9002
+      ]
+    }
+  ],
+  "paired_reference": "empirical_quantile",
+  "verification": {
+    "expected_cells": 150,
+    "cells_recorded": 150,
+    "unique_cells": true,
+    "complete_cells": true,
+    "missing_cells": [],
+    "unexpected_cells": [],
+    "invalid_runs": [],
+    "planned_per_row": 15,
+    "all_rows_complete": true,
+    "post_violations_total": 0,
+    "raw_violation_runs": 75,
+    "unresolved_failures": 0,
+    "historical_failures": 0,
+    "duplicate_checksum_groups": 0,
+    "paired_cells": {
+      "strict_gaussian_copula": 15,
+      "parametric_lognormal": 15,
+      "sdv_gaussian_copula": 15,
+      "stratified_bootstrap": 15,
+      "true_law_sample": 15,
+      "ctgan:base-300": 15,
+      "ctgan:log": 15,
+      "ctgan:log+bs200": 15,
+      "ctgan:log+bs200+pac5": 15
+    },
+    "paired_all_complete": true
+  },
+  "completed_runs": 150,
+  "planned_runs": 150
+}
