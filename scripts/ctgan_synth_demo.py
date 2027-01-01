@@ -28,7 +28,8 @@ import numpy as np
 import pandas as pd
 
 from audit_synth_rules import postprocess, violations
-from gates import DRIFT_MAX, KS_MAX, passes_gates
+from gates import BIG_THRESHOLD, DRIFT_MAX, KS_MAX, NN_QUANTILE, passes_gates
+from runlog import record_run
 
 np.random.seed(42)
 
@@ -40,7 +41,7 @@ channel = np.random.choice(["web", "app", "pos"], N, p=p_chan)
 base = np.where(channel == "pos", 400.0, np.where(channel == "app", 25.0, 60.0))
 amount = np.round(np.random.lognormal(np.log(base), 0.9), 2)
 df = pd.DataFrame({"amount": amount, "channel": channel})
-df["is_big"] = (df["amount"] > 200).astype(int)   # категориальный бинарник
+df["is_big"] = (df["amount"] > BIG_THRESHOLD).astype(int)   # категориальный бинарник
 
 # ---------- 2. Обучение CTGAN ----------
 from ctgan import CTGAN
@@ -111,7 +112,7 @@ def nn_distance_report(real, syn, cols=("amount",), scale=None):
     np.fill_diagonal(dr, np.inf)
     nn_r = dr.min(axis=1)
     # <= — иначе точные копии при нулевом квантиле (дубли сумм) не считались (ревью 01.01.2027)
-    leak = float((nn <= np.quantile(nn_r, 0.05)).mean())
+    leak = float((nn <= np.quantile(nn_r, NN_QUANTILE)).mean())
     exact = float(np.isin(syn["amount"], real["amount"]).mean())
     print(f"[priv ] synth→real NN-dist: медиана {np.median(nn):.2f} (масштаб σ реальных); "
           f"real→real: {np.median(nn_r):.2f}; доля не дальше 5%-квантиля real→real: {leak:.1%}")
@@ -141,3 +142,13 @@ out_fixed = os.path.join(here, "synth_transactions_postprocessed.csv")
 synth_fixed.to_csv(out_fixed, index=False)
 print(f"synth saved: {out}")
 print(f"postprocessed saved: {out_fixed}")
+
+# persist metrics next to the sample (review 2027-01-01: plots read historical numbers)
+record_run(
+    "baseline-500ep", raw_metrics,
+    method="ctgan", seed=42,
+    config={"epochs": 500, "batch_size": 500, "generator_dim": "256x256",
+            "discriminator_dim": "256x256", "discriminator_steps": 1},
+    sample_path=out, source="scripts/ctgan_synth_demo.py",
+)
+print("recorded run: baseline-500ep -> scripts/experiment_runs.json")

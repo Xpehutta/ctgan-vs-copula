@@ -3,8 +3,10 @@
 
 Run:  ~/opt/ctgan-venv/bin/python -m unittest discover -s tests -v
 """
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 import pandas as pd
@@ -12,6 +14,7 @@ import pandas as pd
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
 import gates  # noqa: E402
+import runlog  # noqa: E402
 from audit_synth_rules import postprocess, violations  # noqa: E402
 
 
@@ -51,6 +54,60 @@ class TestBusinessRules(unittest.TestCase):
     def test_clean_frame(self):
         df = pd.DataFrame({"amount": [10.0, 200.0, 200.01], "is_big": [0, 0, 1]})
         self.assertEqual(violations(df)["any_rule_violation"], 0)
+
+    def test_zero_below_min_and_nonfinite_are_invalid(self):
+        # review 2027-01-01: amount = 0 and amount < MIN_AMOUNT must not pass
+        df = pd.DataFrame({
+            "amount": [0.0, 0.005, float("nan"), float("inf"), 0.01, 50.0],
+            "is_big": [0, 0, 0, 0, 0, 0],
+        })
+        v = violations(df)
+        self.assertEqual(v["invalid_amount"], 4)
+        self.assertEqual(v["zero_amount"], 1)
+        self.assertEqual(v["any_rule_violation"], 4)
+
+    def test_bad_is_big_values_are_rejected(self):
+        df = pd.DataFrame({"amount": [10.0, 300.0, 50.0], "is_big": [0, 1, 2]})
+        v = violations(df)
+        self.assertEqual(v["bad_is_big_value"], 1)
+        self.assertEqual(v["any_rule_violation"], 1)
+
+
+class TestRunlog(unittest.TestCase):
+    def _tmp_runs(self):
+        fd, path = tempfile.mkstemp(suffix=".json")
+        os.close(fd)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"runs": []}, f)
+        return path
+
+    def test_record_run_upserts_with_checksum(self):
+        runs_path = self._tmp_runs()
+        sample = os.path.join(tempfile.mkdtemp(), "synth.csv")
+        pd.DataFrame({"amount": [1.0, 2.0], "channel": ["web", "pos"]}).to_csv(sample, index=False)
+        try:
+            metrics = {"ks": 0.123456, "tv_chan": 0.05, "gate_pass": False,
+                       "drift": {"web": 0.1, "app": -0.2, "pos": 0.05}}
+            e = runlog.record_run("r1", metrics, method="ctgan", seed=7,
+                                  config={"epochs": 300}, sample_path=sample, path=runs_path)
+            self.assertEqual(e["sample_sha256"], runlog.sha256_file(sample))
+            self.assertEqual(e["epochs"], 300)
+
+            # upsert, not append
+            runlog.record_run("r1", dict(metrics, ks=0.2), path=runs_path)
+            with open(runs_path, encoding="utf-8") as f:
+                data = json.load(f)
+            self.assertEqual(len(data["runs"]), 1)
+            self.assertEqual(data["runs"][0]["ks"], 0.2)
+
+            entry = {"name": "r1", "sample": os.path.relpath(sample, runlog.HERE),
+                     "sample_sha256": runlog.sha256_file(sample)}
+            self.assertIsNone(runlog.check_sample(entry))
+            with open(sample, "ab") as f:
+                f.write(b"\n")
+            self.assertIn("changed since metrics", runlog.check_sample(entry))
+        finally:
+            os.unlink(runs_path)
 
 
 if __name__ == "__main__":

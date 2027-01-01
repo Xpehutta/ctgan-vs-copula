@@ -8,8 +8,11 @@
   },
   "raw_violations": {
     "rows": 4000,
+    "invalid_amount": 75,
+    "invalid_amount_pct": 1.88,
     "negative_amount": 75,
-    "negative_amount_pct": 1.88,
+    "zero_amount": 0,
+    "bad_is_big_value": 0,
     "is_big_mismatch": 666,
     "is_big_mismatch_pct": 16.65,
     "small_flagged_big": 374,
@@ -27,8 +30,11 @@
   },
   "postprocessed_violations": {
     "rows": 4000,
+    "invalid_amount": 0,
+    "invalid_amount_pct": 0.0,
     "negative_amount": 0,
-    "negative_amount_pct": 0.0,
+    "zero_amount": 0,
+    "bad_is_big_value": 0,
     "is_big_mismatch": 0,
     "is_big_mismatch_pct": 0.0,
     "small_flagged_big": 0,
@@ -44,7 +50,16 @@
     },
     "gate_pass": false
   },
-  "exact_match_vs_real": 0.0,
+  "raw_exact_match_vs_real": {
+    "rows": 0,
+    "share": 0.0,
+    "pct": 0.0
+  },
+  "postprocessed_exact_match_vs_real": {
+    "rows": 593,
+    "share": 0.14825,
+    "pct": 14.825
+  },
   "exact_match_independent_baseline": {
     "mean": 0.2099,
     "min": 0.193,

@@ -1,6 +1,6 @@
 # Synthetic Tabular Data: CTGAN vs Gaussian Copula — Experiment Report
 
-_Date: 2026-12-19 · **rev. 6** — fifth review pass (2027-01-01): SQL fan-out/currency/validity fixes in FSL-DM views, business-rule audit of the CTGAN sample, gates centralised in `scripts/gates.py`, plots read `scripts/experiment_runs.json` (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
+_Date: 2026-12-19 · **rev. 7** — sixth review pass (2027-01-01): exact-match split raw/postprocessed, gates fully centralised, zero/non-finite amounts rejected, NULL-safe SQL assertions, runlog persistence, article AUC synced (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
 _Artifacts: `docs/examples/ctgan_synth_demo.py`, `ctgan_synth_tuned.py`, `ctgan_vs_copula.py`, `plot_synth_results.py`, `synth_transactions.csv`, `synth_results.png`, `seed_vs_config.png` · Commits: 436cc0d, ce3bcd9, 4280fef_
 
 ## 1. Context and question
@@ -118,7 +118,7 @@ Direct audit of the committed 4,000-row sample (`scripts/audit_synth_rules.py`):
 
 | Check | Raw CTGAN sample | After postprocessing |
 |---|---|---|
-| Negative amount | 75 rows (1.88%) | 0 |
+| Invalid amount (non-finite, < ₽0.01; all 75 are negative) | 75 rows (1.88%) | 0 |
 | `is_big` inconsistent with `amount > 200` | 666 rows (16.65%) | 0 |
 | — amount ≤ 200 flagged big | 374 | 0 |
 | — amount > 200 flagged small | 292 | 0 |
@@ -126,14 +126,17 @@ Direct audit of the committed 4,000-row sample (`scripts/audit_synth_rules.py`):
 | KS(amount) | 0.2095 | 0.2095 |
 | Mean-cheque drift web / app / pos | +110.3% / −6.1% / +16.2% | +110.4% / −5.3% / +16.2% |
 | Gate (KS < 0.05, \|drift\| < 20%) | fail | fail |
-| Exact amount matches vs real | 0.0% | 0.0% |
+| Exact amount matches vs real | 0.0% (0 rows, float precision) | 14.825% (593 rows, rounded to kopecks) |
 
 Postprocessing = clip amount to ≥ ₽0.01 and re-derive `is_big`; it removes the rule
 violations but does not rescue fidelity (CTGAN still fails both gates). The violations
 follow from construction: `is_big` was passed to CTGAN as a free discrete column
-instead of being derived from the generated amount. For privacy, CTGAN has **0**
-exact amount matches, against a 21.0% baseline (19.3–21.9%) for an independent
-log-normal draw rounded to kopecks — it is not copying values.
+instead of being derived from the generated amount. For privacy, the exact-match
+share depends on monetary precision: the raw CTGAN sample is continuous (0 exact
+matches at float precision), but after postprocessing rounds it to kopecks, 593
+rows (14.825%) equal a real amount. At the same precision an independent log-normal
+draw matches 21.0% (19.3–21.9%), so CTGAN is below the independent-draw baseline;
+the metric alone does not establish privacy (see the holdout value-copy numbers).
 
 The demo now reports raw and postprocessed metrics separately and saves both CSVs
 (`synth_transactions.csv`, `synth_transactions_postprocessed.csv`). The holdout
@@ -147,8 +150,8 @@ sampled flag was compared against the baseline's derived flag).
 2. **Correlation structure.** The web-cheque inflation (+62%…+228%) is the GAN's dominant failure mode here: it over-samples the middle of the amount range and misassigns channel conditional probabilities. The copula preserved the pos>web>app ordering and kept two of three channels inside ±11%.
 3. **Hyperparameter effects indistinguishable from seed noise (rev. 3).** Config spread already includes seed noise (n=1 per config), so the honest claim is not "seed variance exceeds config variance" but "tuning effects cannot be distinguished from seed noise", and only directionally with n=3. Picking the best config from n=1 also suffers regression to the mean: the round-1 "best" (log+bs200, KS 0.180) scored 0.136–0.187 across seeds. The web-drift spreads are nearly equal (80 pp across 4 configs vs 83 pp across 3 seeds); KS spread is 0.026 (4 configs) / 0.030 (all 6) vs 0.051 (seeds). The tutorial's single-run demo format is structurally incapable of proving anything.
 4. **Privacy — measured, not hand-waved (rev. 2).** Two findings:
-   - The NN-distance fidelity proxy was inconclusive at 1 numeric + categorical schema (real-to-real nearest distance is also ~0). Rev. 6: the demo compared `<` against the 5%-quantile of `nn_r`, which is 0 because amounts repeat — exact copies were reported as 0% "leak". It now uses `<=` and reports exact amount matches separately: CTGAN sample 0.0%, independent log-normal draw 21.0% (19.3–21.9%), empirical copula 42.5% (measured in-sample, §4.4).
-   - **Exact-match rate is high, and the mechanism is cent-rounding, not literal array lookup (rev. 3).** `np.quantile` interpolates linearly by default (it does not return array elements as such). Of the **42.5%** exact matches: 9.8 pp come from draws falling between equal neighbouring order statistics (3572 unique values among 4000 amounts; multiplicity up to 6), and 32.7 pp from linear interpolation between two distinct neighbours that, rounded to kopecks, snaps to one of them (16.6 pp left, 16.2 pp right; median neighbour gap 0.04–0.05 ₽). An independent draw from the same lognormal law, rounded to kopecks, matches a real amount **20.5%** of the time (19.3–21.7%, 20 repeats; per-channel parametric fit 20.6%). So the empirical quantile adds ~22 pp over a ~20% rounding baseline. **A parametric marginal does not drive matches to zero** — the gate must compare the exact-match share against that baseline (plus a margin), especially for identifying columns; sums without a linking key are not personal data.
+   - The NN-distance fidelity proxy was inconclusive at 1 numeric + categorical schema (real-to-real nearest distance is also ~0). Rev. 6: the demo compared `<` against the 5%-quantile of `nn_r`, which is 0 because amounts repeat — exact copies were reported as 0% "leak". It now uses `<=` and reports exact amount matches separately at equal monetary precision: CTGAN 0.0% at float precision (14.825% after rounding to kopecks), independent log-normal draw 21.0% (19.3–21.9%), empirical copula 42.5% (measured in-sample, §4.4).
+   - **Exact-match rate is high, and the mechanism is cent-rounding, not literal array lookup (rev. 3).** `np.quantile` interpolates linearly by default (it does not return array elements as such). Of the **42.5%** exact matches: 9.8 pp come from draws falling between equal neighbouring order statistics (3572 unique values among 4000 amounts; multiplicity up to 6), and 32.7 pp from linear interpolation between two distinct neighbours that, rounded to kopecks, snaps to one of them (16.6 pp left, 16.2 pp right; median neighbour gap 0.04–0.05 ₽). An independent draw from the same lognormal law, rounded to kopecks, matches a real amount **20.5%** of the time (19.3–21.7%, 20 repeats; per-channel parametric fit 20.6%; rev. 6 re-measure on the audit generator: 21.0%, 19.3–21.9%). So the empirical quantile adds ~22 pp over a ~20% rounding baseline. **A parametric marginal does not drive matches to zero** — the gate must compare the exact-match share against that baseline (plus a margin), especially for identifying columns; sums without a linking key are not personal data.
 5. **First-moment gate is thin (rev. 2).** Mean-cheque-per-channel catches scale errors but not shape or rank errors; a rank-correlation (Spearman) or conditional-quantile drift check would catch failures mean-drift misses. Also there is **no holdout** — fidelity was measured against the same 4000 rows used to fit; that measures generator fidelity but *cannot detect memorization/overfitting*.
 6. **Where CTGAN would win.** These results do not generalize: the tested schema is 3 features with a known channel→amount lognormal structure — near-ideal copula territory by construction. At 50k+ rows, many columns, nonlinear dependencies, CTGAN's conditional training exists for exactly that regime. **Scope label for every downstream citation: “small schema, synthetic ground truth” — not a general CTGAN verdict.** The comparison is also asymmetric: the copula baseline had one seed, no holdout, and a binned conditional tailored to this schema; CTGAN got tutorial-level effort.
 7. **The original 10-row snippet, run (rev. 3).** `CTGAN(epochs=50)` on the post's 10-row table does not crash. Across 5 seeds × 10 samples: negative amounts in 3/5 seeds (2, 7, 1; worst −73.55 ₽), pos count between 2 and 6 out of 10 (true mix 3/3/4), and zero exact matches with the ten source amounts. Claim 1 confirmed directly: at N=10 it memorizes nothing and produces invalid rows. Script: `docs/examples/ctgan_10rows_demo.py`.
@@ -189,6 +192,7 @@ Environment lessons recorded: system pip (py3.14, `--target`) timed out 3× on C
 
 | Rev | Date | Change |
 |---|---|---|
+| 7 | 2027-01-01 | Sixth review pass: exact-match reported at equal monetary precision — raw 0.0% (0 rows, float precision), postprocessed 14.825% (593 rows, rounded to kopecks), independent baseline 21.0% (19.3–21.9%); §3.6 corrected (rev. 6 repeated the raw 0% for the postprocessed sample). Remaining hardcoded thresholds replaced by gates.py imports (ctgan_synth_tuned, ctgan_vs_copula, copula_strict, holdout_check, plot_synth_results, demo NN quantile). Business-rule audit rejects non-finite amounts, zero amounts below MIN_AMOUNT=0.01, and is_big values other than 0/1. Smoke assertions use IS DISTINCT FROM so NULL cannot pass silently. Example SQL queries group by party_id, keep currency, use two-sided validity and a relative 30-day window. scripts/runlog.py persists each run's metrics with config, seed and sample checksum; demo/tuned/vs_copula/strict record automatically and the plot warns on checksum mismatch. Article AUC synced to 0.63/0.65 (copula 0.50–0.53). Unit tests: 9. |
 | 6 | 2027-01-01 | Fifth review pass: FSL-DM SQL views fixed — v_party_360 fan-out (party 1: events 10→5, transaction total 54,100→12,050 debit / 15,000 credit), debit/credit kept per currency as jsonb maps, role validity checked on both bounds against current_date, v_daily_transactions grouped by currency; smoke test uses numeric variables and asserts the corrected totals. Business-rule audit of the committed CTGAN sample: 75 negative amounts (1.88%), 666 is_big mismatches (16.65%), 736 rows with any violation (18.4%); postprocessing (clip amount ≥ 0.01, derive is_big) clears all violations but the gate still fails (KS 0.2095). Gates centralised in scripts/gates.py (demo now 20%, not 25%); privacy proxy uses <= and reports exact matches (0.0% vs 21.0% baseline); holdout JSON regenerated next to the script (gate pass rates: empirical copula 2/5, parametric 0/1, CTGAN 0/3, true-law 1/3; CTGAN AUC 0.63/0.65 vs 0.68/0.64 with the asymmetric is_big feature); plots read scripts/experiment_runs.json — baseline-500ep app drift corrected from −2.7% (plot) / −8% (rev. 5) to −6.1% (measured); audit_synth_rules.py added. |
 | 1 | 2026-12-19 | Original experiment report. |
 | 5 | 2026-12-19 | Noise floor: 0.018 in-sample copula KS vs ≈0.030 sampling noise for 4000×4000; five-seed range restated as 0.009–0.018 across six runs; holdout wording softened (four of five seeds below 0.068, one at 0.071); decomposition rounded to 16.55/16.15 pp = 32.7; drift SE ≈10% on holdout; seed-rank instability added (seed 7 best in-sample, worst on holdout); baseline depends on n_train (20.5% at 4000 vs 15–18% at 3200); code snippet shows the z→bins usage; log-transform compared to base-300; run time fixed at batch 200. |

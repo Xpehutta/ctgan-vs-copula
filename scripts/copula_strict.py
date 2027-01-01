@@ -25,6 +25,9 @@ import pandas as pd
 from scipy.optimize import minimize_scalar
 from scipy.stats import ks_2samp, norm
 
+from gates import passes_gates
+from runlog import frame_sha256, record_run
+
 np.random.seed(42)
 N = 4000
 channel = np.random.choice(["web", "app", "pos"], N, p=[0.55, 0.30, 0.15])
@@ -71,5 +74,9 @@ idx = p.index.union(q.index)
 tv = float(0.5 * (p.reindex(idx, fill_value=0) - q.reindex(idx, fill_value=0)).abs().sum())
 print(f"KS = {ks:.3f}  TV = {tv:.3f}  drift = " +
       " ".join(f"{c} {d:+.0%}" for c, d in dr.items()))
-ok = ks < 0.05 and all(abs(d) < 0.2 for d in dr.values())
+ok = passes_gates(ks, dr)
 print("gate:", "PASS" if ok else "FAIL")
+record_run("gaussian copula (strict)",
+           {"ks": float(ks), "tv_chan": float(tv), "drift": dr, "gate_pass": ok},
+           method="gaussian_copula", config={"rho_mle": round(float(rho), 3), "rng_seed": 5},
+           sample_sha256=frame_sha256(syn), source="scripts/copula_strict.py")

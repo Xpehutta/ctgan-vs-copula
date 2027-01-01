@@ -24,7 +24,7 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
 from audit_synth_rules import postprocess, violations
-from gates import BIG_THRESHOLD, passes_gates
+from gates import BIG_THRESHOLD, DRIFT_MAX, KS_MAX, passes_gates
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -38,7 +38,7 @@ def make_data(seed=RNG):
     chan = rng.choice(["web", "app", "pos"], N, p=P)
     base = np.where(chan == "pos", 400.0, np.where(chan == "app", 25.0, 60.0))
     amount = np.round(rng.lognormal(np.log(base), 0.9), 2)
-    return pd.DataFrame({"amount": amount, "channel": chan, "is_big": (amount > 200).astype(int)})
+    return pd.DataFrame({"amount": amount, "channel": chan, "is_big": (amount > BIG_THRESHOLD).astype(int)})
 
 
 def sample_true(n, seed):
@@ -46,7 +46,7 @@ def sample_true(n, seed):
     chan = rng.choice(["web", "app", "pos"], n, p=P)
     base = np.where(chan == "pos", 400.0, np.where(chan == "app", 25.0, 60.0))
     amount = np.round(rng.lognormal(np.log(base), 0.9), 2)
-    return pd.DataFrame({"amount": amount, "channel": chan, "is_big": (amount > 200).astype(int)})
+    return pd.DataFrame({"amount": amount, "channel": chan, "is_big": (amount > BIG_THRESHOLD).astype(int)})
 
 
 def tv(a, b):
@@ -99,7 +99,7 @@ def emp_quantile_sample(train, n, seed, parametric=False):
     else:
         amts = np.round(np.quantile(a, np.clip(norm.cdf(zs), 0, 1)), 2)
     syn = pd.DataFrame({"amount": amts, "channel": chs})
-    syn["is_big"] = (syn["amount"] > 200).astype(int)
+    syn["is_big"] = (syn["amount"] > BIG_THRESHOLD).astype(int)
     return syn
 
 
@@ -156,7 +156,7 @@ def main():
     results = {
         "split": {"n_train": len(train), "n_test": len(test)},
         "postprocessing": "amount clipped to >= 0.01 and is_big re-derived as amount > 200 for every generator",
-        "gates": {"KS_MAX": 0.05, "DRIFT_MAX": 0.20},
+        "gates": {"KS_MAX": KS_MAX, "DRIFT_MAX": DRIFT_MAX},
         "runs": [],
     }
 

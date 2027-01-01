@@ -17,6 +17,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import ks_2samp
 
+from gates import BIG_THRESHOLD, DRIFT_MAX, KS_MAX, passes_gates
+from runlog import frame_sha256, record_run
+
+# tag printed by this script -> name used in experiment_runs.json / plots
+PLOT_NAMES = {"baseline-300": "base-300", "log-transform": "log"}
+
 np.random.seed(42)
 
 # ---------- данные те же, что в baseline-демо ----------
@@ -26,7 +32,7 @@ channel = np.random.choice(["web", "app", "pos"], N, p=p_chan)
 base = np.where(channel == "pos", 400.0, np.where(channel == "app", 25.0, 60.0))
 amount = np.round(np.random.lognormal(np.log(base), 0.9), 2)
 df = pd.DataFrame({"amount": amount, "channel": channel})
-df["is_big"] = (df["amount"] > 200).astype(int)
+df["is_big"] = (df["amount"] > BIG_THRESHOLD).astype(int)
 
 
 def tv(a, b):
@@ -41,11 +47,12 @@ def evaluate(real, syn, tag):
     means_r = real.groupby("channel")["amount"].mean()
     means_s = syn.groupby("channel")["amount"].mean()
     drifts = {c: (means_s.get(c, np.nan) - means_r[c]) / means_r[c] for c in means_r.index}
-    ok = ks < 0.05 and all(abs(d) < 0.2 for d in drifts.values())
+    ok = passes_gates(ks, drifts)
     print(f"[{tag:<18}] KS={ks:.3f} TV_chan={tv_c:.3f} | " +
           " ".join(f"{c} {d:+.0%}" for c, d in drifts.items()) +
           f" | {'PASS' if ok else 'fail'}")
-    return ks, drifts, ok
+    return {"ks": float(ks), "tv_chan": float(tv_c),
+            "drift": {k: float(v) for k, v in drifts.items()}, "gate_pass": ok}
 
 
 def run(tag, use_log=False, **kw):
@@ -57,17 +64,23 @@ def run(tag, use_log=False, **kw):
     if use_log:
         train["amount"] = np.log1p(train["amount"])
     t0 = time.time()
-    m = CTGAN(epochs=kw.pop("epochs", 300), enable_gpu=False, verbose=False, **kw)
+    epochs = kw.pop("epochs", 300)
+    config = {"epochs": epochs, **kw}
+    m = CTGAN(epochs=epochs, enable_gpu=False, verbose=False, **kw)
     m.fit(train, ["channel", "is_big"])
     syn = m.sample(N)
     if use_log:
         syn["amount"] = np.expm1(syn["amount"]).clip(lower=0).round(2)
     print(f"  ({tag}: {time.time()-t0:.0f}s)", flush=True)
-    return evaluate(df, syn, tag)
+    metrics = evaluate(df, syn, tag)
+    record_run(PLOT_NAMES.get(tag, tag), metrics, method="ctgan", seed=42,
+               config=config, sample_sha256=frame_sha256(syn),
+               source="scripts/ctgan_synth_tuned.py")
+    return metrics
 
 
 if __name__ == "__main__":
-    print("порог приёмки: KS<0.05, |drift|<20% по каждому каналу; эпохи=300 (быстрее baseline 500)")
+    print(f"порог приёмки: KS<{KS_MAX}, |drift|<{DRIFT_MAX:.0%} по каждому каналу; эпохи=300 (быстрее baseline 500)")
     run("baseline-300")                            # контроль: та же конфигурация, меньше эпох
     run("log-transform", use_log=True)             # гипотеза A
     run("log+bs200", use_log=True, batch_size=200) # A+B

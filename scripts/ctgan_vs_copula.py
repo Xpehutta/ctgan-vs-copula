@@ -26,6 +26,9 @@ import numpy as np
 import pandas as pd
 from scipy.stats import ks_2samp, multivariate_normal
 
+from gates import BIG_THRESHOLD, passes_gates
+from runlog import frame_sha256, record_run
+
 np.random.seed(42)
 N = 4000
 p_chan = np.array([0.55, 0.30, 0.15])
@@ -33,7 +36,7 @@ channel = np.random.choice(["web", "app", "pos"], N, p=p_chan)
 base = np.where(channel == "pos", 400.0, np.where(channel == "app", 25.0, 60.0))
 amount = np.round(np.random.lognormal(np.log(base), 0.9), 2)
 df = pd.DataFrame({"amount": amount, "channel": channel})
-df["is_big"] = (df["amount"] > 200).astype(int)
+df["is_big"] = (df["amount"] > BIG_THRESHOLD).astype(int)
 
 
 def tv(a, b):
@@ -48,10 +51,11 @@ def evaluate(syn, tag):
     mr = df.groupby("channel")["amount"].mean()
     ms = syn.groupby("channel")["amount"].mean()
     dr = {c: (ms.get(c, np.nan) - mr[c]) / mr[c] for c in mr.index}
-    ok = ks < 0.05 and all(abs(d) < 0.2 for d in dr.values())
+    ok = passes_gates(ks, dr)
     print(f"[{tag:<20}] KS={ks:.3f} TV_chan={tv_c:.3f} | " +
           " ".join(f"{c} {d:+.0%}" for c, d in dr.items()) + f" | {'PASS' if ok else 'fail'}", flush=True)
-    return ok
+    return {"ks": float(ks), "tv_chan": float(tv_c),
+            "drift": {k: float(v) for k, v in dr.items()}, "gate_pass": ok}
 
 
 # ---------- 1. CTGAN: три сида одной лучшей конфигурации ----------
@@ -72,7 +76,10 @@ if not __import__("os").environ.get("SKIP_CTGAN"):
         syn = m.sample(N)
         syn["amount"] = np.expm1(syn["amount"]).clip(lower=0).round(2)
         print(f"  (ctgan seed={seed}: {time.time()-t0:.0f}s)", flush=True)
-        evaluate(syn, f"ctgan s={seed} log+bs200")
+        metrics = evaluate(syn, f"ctgan s={seed} log+bs200")
+        record_run(f"ctgan s={seed}", metrics, method="ctgan", seed=seed,
+                   config={"epochs": 300, "batch_size": 200, "log_transform": True},
+                   sample_sha256=frame_sha256(syn), source="scripts/ctgan_vs_copula.py")
 
 # ---------- 2. Empirical-quantile copula (amount) + binned conditional channel ----------
 t0 = time.time()
@@ -106,6 +113,9 @@ for i in range(N):
     ch_syn[i] = rng.choice(pool)
 syn_amt = np.quantile(a, np.clip(norm.cdf(zs[:, 0]), 0, 1))
 synth_c = pd.DataFrame({"amount": np.round(syn_amt, 2), "channel": ch_syn})
-synth_c["is_big"] = (synth_c["amount"] > 200).astype(int)
+synth_c["is_big"] = (synth_c["amount"] > BIG_THRESHOLD).astype(int)
 print(f"  (emp-quantile copula + binned channel: {time.time()-t0:.1f}s, без обучения вообще)", flush=True)
-evaluate(synth_c, "emp-quantile copula")
+metrics = evaluate(synth_c, "emp-quantile copula")
+record_run("copula", metrics, method="empirical_quantile_binned",
+           config={"rng_seed": 5, "n_bins": 10},
+           sample_sha256=frame_sha256(synth_c), source="scripts/ctgan_vs_copula.py")

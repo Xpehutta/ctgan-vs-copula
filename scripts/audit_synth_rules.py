@@ -5,11 +5,14 @@ The demo's quality gates measured only marginals (KS) and channel drift; they
 never checked that the generated rows obey the schema's own rules
 (review 2027-01-01). This script measures, on scripts/synth_transactions.csv:
 
-  * negative amounts;
-  * is_big inconsistent with amount > 200 (both directions);
+  * invalid amounts: non-finite, negative, zero or below MIN_AMOUNT;
+  * is_big inconsistent with amount > BIG_THRESHOLD (both directions), and
+    is_big values other than 0/1;
   * KS / channel drift before and after a declared postprocessing step
     (clip amount to >= 0.01, re-derive is_big);
-  * exact-match share of amounts vs an independent sample from the true law.
+  * exact-match share of amounts at the same monetary precision: raw sample
+    (full float precision) vs postprocessed sample (rounded to kopecks),
+    next to an independent sample from the true law.
 
 Usage: python scripts/audit_synth_rules.py [--csv path] [--json path]
 """
@@ -37,20 +40,37 @@ def true_real():
 
 
 def violations(s):
-    amt = s["amount"].to_numpy(float)
-    big = s["is_big"].to_numpy(int)
-    small_flagged_big = int(((amt <= BIG_THRESHOLD) & (big == 1)).sum())
-    big_flagged_small = int(((amt > BIG_THRESHOLD) & (big == 0)).sum())
+    """Count business-rule violations.
+
+    Amount rule: finite and >= MIN_AMOUNT (0.01) — zero and negative are invalid.
+    Flag rule: is_big must be exactly 0 or 1, and must equal (amount > BIG_THRESHOLD).
+    """
     n = len(s)
+    amt = pd.to_numeric(s["amount"], errors="coerce").to_numpy(float)
+    big_num = pd.to_numeric(s["is_big"], errors="coerce")
+
+    invalid_amount = ~np.isfinite(amt) | (amt < MIN_AMOUNT)
+    bad_flag_value = ~big_num.isin([0, 1])
+    valid_flag = ~bad_flag_value
+    big = big_num.fillna(-1).astype(int).to_numpy()
+
+    small_flagged_big = int((valid_flag & (amt <= BIG_THRESHOLD) & (big == 1)).sum())
+    big_flagged_small = int((valid_flag & (amt > BIG_THRESHOLD) & (big == 0)).sum())
+    mismatch = valid_flag & (big != (amt > BIG_THRESHOLD).astype(int))
+    any_violation = invalid_amount | bad_flag_value | mismatch
+
     return {
         "rows": n,
-        "negative_amount": int((amt < 0).sum()),
-        "negative_amount_pct": round(100.0 * (amt < 0).mean(), 2),
+        "invalid_amount": int(invalid_amount.sum()),
+        "invalid_amount_pct": round(100.0 * float(invalid_amount.mean()), 2),
+        "negative_amount": int((np.isfinite(amt) & (amt < 0)).sum()),
+        "zero_amount": int((amt == 0).sum()),
+        "bad_is_big_value": int(bad_flag_value.sum()),
         "is_big_mismatch": small_flagged_big + big_flagged_small,
         "is_big_mismatch_pct": round(100.0 * (small_flagged_big + big_flagged_small) / n, 2),
         "small_flagged_big": small_flagged_big,
         "big_flagged_small": big_flagged_small,
-        "any_rule_violation": int(((amt < 0) | ((amt > BIG_THRESHOLD) != (big == 1))).sum()),
+        "any_rule_violation": int(any_violation.sum()),
     }
 
 
@@ -70,6 +90,12 @@ def metrics(real, syn):
         drifts[c] = float(sub.mean() / mr - 1) if len(sub) else float("nan")
     return {"ks": round(ks, 4), "drift": {k: round(v, 4) for k, v in drifts.items()},
             "gate_pass": passes_gates(ks, drifts)}
+
+
+def exact_match(syn, real):
+    mask = np.isin(syn["amount"].to_numpy(), real["amount"].to_numpy())
+    share = float(mask.mean())
+    return {"rows": int(mask.sum()), "share": round(share, 5), "pct": round(100.0 * share, 3)}
 
 
 def exact_match_baseline(real, repeats=20):
@@ -102,7 +128,9 @@ def main():
         "raw_metrics": metrics(real, raw),
         "postprocessed_violations": violations(fixed),
         "postprocessed_metrics": metrics(real, fixed),
-        "exact_match_vs_real": round(float(np.isin(raw["amount"], real["amount"]).mean()), 4),
+        # exact-match depends on monetary precision: raw floats vs kopecks after postprocessing
+        "raw_exact_match_vs_real": exact_match(raw, real),
+        "postprocessed_exact_match_vs_real": exact_match(fixed, real),
         "exact_match_independent_baseline": exact_match_baseline(real),
     }
     print(json.dumps(res, ensure_ascii=False, indent=2))

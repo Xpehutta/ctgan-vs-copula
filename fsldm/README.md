@@ -112,6 +112,7 @@ Design rules embodied in the DDL:
 - Party with no events shows zero counts and empty currency maps.
 - Joint owners of `40817810000000000006` hold exactly 100% (60 + 40), asserted as `numeric` so fractional shares cannot round away.
 - A `TRANSACTION` event without `amount` is rejected by a CHECK constraint.
+- Assertions use `IS DISTINCT FROM` (and a numeric `v_share`), so a missing currency key or NULL cannot pass silently.
 
 Expected last line:
 

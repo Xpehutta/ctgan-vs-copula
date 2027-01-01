@@ -24,6 +24,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from gates import DRIFT_MAX, KS_MAX
+from runlog import check_sample
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 np.random.seed(42)
@@ -58,6 +59,10 @@ ctgan_base = pd.read_csv(os.path.join(HERE, "synth_transactions.csv"))
 # --- метрики прогонов: единый структурированный файл, не константы в коде ---
 with open(os.path.join(HERE, "experiment_runs.json"), encoding="utf-8") as f:
     RUNS = json.load(f)
+for _run in RUNS["runs"]:
+    _warning = check_sample(_run)
+    if _warning:
+        print("WARNING:", _warning)
 runs = {   # name: (KS, web drift, pos drift, app drift)
     r["name"]: (r["ks"], r["drift"]["web"], r["drift"]["pos"], r["drift"]["app"])
     for r in RUNS["runs"]
@@ -90,7 +95,7 @@ ax.legend(fontsize=8)
 
 ax = axes[2]
 names = list(runs); ks_vals = [v[0] for v in runs.values()]
-cl = ["#1a7f37" if k == "copula" else "#b3261e" for k in names]
+cl = ["#1a7f37" if "copula" in k else "#b3261e" for k in names]
 ax.barh(names[::-1], ks_vals[::-1], color=cl[::-1], alpha=.8)
 ax.axvline(KS_MAX, color="k", ls="--", lw=1)
 ax.text(KS_MAX + 0.005, 0.2, f"gate {KS_MAX:g}", fontsize=8)
@@ -106,12 +111,12 @@ seed_web = [runs[f"ctgan s={s}"][1] for s in (7, 13, 21)]
 fig, axes = plt.subplots(1, 2, figsize=(10, 4))
 ax = axes[0]
 ax.boxplot([cfg_ks, seed_ks], tick_labels=["configurations\n(1 seed each)", "seeds\n(same config)"])
-ax.axhline(0.05, ls="--", c="k", lw=1); ax.set_ylabel("KS")
+ax.axhline(KS_MAX, ls="--", c="k", lw=1); ax.set_ylabel("KS")
 ax.set_title("KS spread: config vs seed")
 ax = axes[1]
 ax.boxplot([cfg_web, seed_web], tick_labels=["configurations", "seeds"])
 ax.axhline(DRIFT_MAX, ls="--", c="k", lw=1); ax.axhline(-DRIFT_MAX, ls="--", c="k", lw=1)
 ax.set_ylabel("web cheque drift")
-ax.set_title("web drift: config vs seed (gate ±20%)")
+ax.set_title(f"web drift: config vs seed (gate ±{DRIFT_MAX:.0%})")
 fig.tight_layout(); fig.savefig(os.path.join(HERE, "seed_vs_config.png"), dpi=130)
 print("saved:", "synth_results.png", "seed_vs_config.png")

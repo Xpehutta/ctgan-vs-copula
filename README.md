@@ -18,7 +18,7 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | Path | What it is |
 |---|---|
 | `article.md` | Write-up (Russian) — the Habr article: https://habr.com/ (link TBD) |
-| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 4) |
+| `report.md` | Technical report: all runs, seeds, gates and numbers (rev. 7) |
 | `synth_results.png`, `seed_vs_config.png`, `ecdf_ks.png`, `value_copy.png` | Figures for the article |
 | `scripts/ctgan_synth_demo.py` | Ground-truth generator (seed 42) + baseline CTGAN sample |
 | `scripts/ctgan_synth_tuned.py` | Tuning grid: log1p, batch 500→200, pac 10→5 |
@@ -32,6 +32,8 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/audit_synth_rules.py` | Business-rule audit of the saved synthetic sample: raw vs postprocessed |
 | `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
 | `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
+| `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
+| `tests/test_gates.py` | Unit tests for gates, business rules and runlog (9 tests) |
 | `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
 
 ## Reproduce
@@ -49,6 +51,7 @@ python scripts/plot_synth_results.py
 python scripts/plot_habr_figs.py
 python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
 python scripts/audit_synth_rules.py  # business-rule audit of synth_transactions.csv (raw vs postprocessed)
+python -m unittest discover -s tests -v  # gates, business rules, runlog
 ```
 
 The demo reports the CTGAN sample **before and after** the declared

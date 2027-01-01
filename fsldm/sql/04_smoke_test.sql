@@ -55,25 +55,26 @@ BEGIN
     END IF;
 
     SELECT * INTO v_row FROM fsl.v_party_360 WHERE party_id = 1;
-    IF v_row.arrangement_count <> 2 THEN
+    IF v_row.arrangement_count IS DISTINCT FROM 2 THEN
         RAISE EXCEPTION 'party 1: expected 2 arrangements, found %', v_row.arrangement_count;
     END IF;
-    IF v_row.event_count <> 5 OR v_row.transaction_count <> 4 THEN
+    IF v_row.event_count IS DISTINCT FROM 5 OR v_row.transaction_count IS DISTINCT FROM 4 THEN
         RAISE EXCEPTION 'party 1: expected 5 events / 4 transactions, found % / %',
             v_row.event_count, v_row.transaction_count;
     END IF;
-    IF (v_row.debit_by_currency ->> 'RUB')::numeric <> 12050.00 THEN
+    -- IS DISTINCT FROM so a missing currency key (NULL) fails instead of passing
+    IF (v_row.debit_by_currency ->> 'RUB')::numeric IS DISTINCT FROM 12050.00 THEN
         RAISE EXCEPTION 'party 1: expected debit RUB 12050.00, found %',
             v_row.debit_by_currency;
     END IF;
-    IF (v_row.credit_by_currency ->> 'RUB')::numeric <> 15000.00 THEN
+    IF (v_row.credit_by_currency ->> 'RUB')::numeric IS DISTINCT FROM 15000.00 THEN
         RAISE EXCEPTION 'party 1: expected credit RUB 15000.00, found %',
             v_row.credit_by_currency;
     END IF;
 
     -- party with no events must show zero counts and empty currency maps
     SELECT * INTO v_row FROM fsl.v_party_360 WHERE party_id = 5;
-    IF v_row.event_count <> 0 OR v_row.credit_by_currency <> '{}'::jsonb THEN
+    IF v_row.event_count IS DISTINCT FROM 0 OR v_row.credit_by_currency IS DISTINCT FROM '{}'::jsonb THEN
         RAISE EXCEPTION 'party 5: expected 0 events and empty transactions, found % / %',
             v_row.event_count, v_row.credit_by_currency;
     END IF;
@@ -84,7 +85,7 @@ BEGIN
     SELECT sum(amount) INTO v_debit_events
     FROM fsl.event
     WHERE event_type = 'TRANSACTION' AND direction = 'D' AND currency = 'RUB';
-    IF v_debit_total <> v_debit_events OR v_debit_total <> 98350.00 THEN
+    IF v_debit_total IS DISTINCT FROM v_debit_events OR v_debit_total IS DISTINCT FROM 98350.00 THEN
         RAISE EXCEPTION 'debit total mismatch: view %, events %, expected 98350.00',
             v_debit_total, v_debit_events;
     END IF;
@@ -95,7 +96,7 @@ BEGIN
     FROM fsl.arrangement_party ap
     JOIN fsl.arrangement a ON a.arrangement_id = ap.arrangement_id
     WHERE a.arrangement_no = '40817810000000000006' AND ap.party_role = 'OWNER';
-    IF v_share <> 100 THEN
+    IF v_share IS DISTINCT FROM 100 THEN
         RAISE EXCEPTION 'joint owners of arrangement 40817810000000000006 hold %, expected 100', v_share;
     END IF;
 

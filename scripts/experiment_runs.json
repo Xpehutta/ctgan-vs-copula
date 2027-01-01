@@ -32,7 +32,9 @@
         "pos": 0.162,
         "web": 1.103
       },
-      "source": "computed from scripts/synth_transactions.csv (scripts/audit_synth_rules.py, raw sample)"
+      "source": "computed from scripts/synth_transactions.csv by scripts/audit_synth_rules.py (raw sample)",
+      "sample": "synth_transactions.csv",
+      "sample_sha256": "72c2f9723b43a51c4af8a15abb56af345879b44938774c306be55503e2e19d3e"
     },
     {
       "name": "base-300",
@@ -135,15 +137,36 @@
     {
       "name": "copula",
       "method": "empirical_quantile_binned",
-      "seed": 0,
+      "rng_seed": 5,
+      "n_bins": 10,
       "ks": 0.018,
+      "tv_chan": 0.0068,
+      "drift": {
+        "app": 0.0138,
+        "pos": -0.1106,
+        "web": 0.1128
+      },
+      "gate_pass": true,
+      "sample_sha256": "ae1cfde5d16938ea4e7516bd26f6e4017d9bbec46f4bf500a1f79be7fdd959f9",
+      "source": "scripts/ctgan_vs_copula.py",
+      "recorded_at": "2027-01-01T10:08:07Z"
+    },
+    {
+      "name": "gaussian copula (strict)",
+      "method": "gaussian_copula",
+      "rho_mle": 0.73,
+      "rng_seed": 5,
+      "ks": 0.023,
       "tv_chan": 0.007,
       "drift": {
-        "app": 0.01,
-        "pos": -0.11,
-        "web": 0.11
+        "app": -0.1525,
+        "pos": -0.157,
+        "web": 0.2762
       },
-      "source": "report rev.5 §3.3 run log"
+      "gate_pass": false,
+      "sample_sha256": "ab624a8039007efca71fb8b790d3e5eab3b57c3a8f49436fed7e13befbaef5bc",
+      "source": "scripts/copula_strict.py",
+      "recorded_at": "2027-01-01T10:08:06Z"
     }
   ]
 }
