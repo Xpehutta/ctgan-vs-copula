@@ -1,6 +1,6 @@
 # Synthetic Tabular Data: CTGAN vs Gaussian Copula — Experiment Report
 
-_Date: 2026-12-19 · **rev. 8** — seventh review pass (2027-01-01): runlog locking/atomic writes, per-run NumPy+Torch seeding with log_transform logged, inf-safe audit cast, documentation consistency (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
+_Date: 2026-12-19 · **rev. 9** — robustness benchmark results (2027-01-01): 150 runs (3 datasets × 5 seeds × 7 methods), SDV model-RNG seeding, fingerprint-tracked results, publication verification (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
 _Artifacts: `docs/examples/ctgan_synth_demo.py`, `ctgan_synth_tuned.py`, `ctgan_vs_copula.py`, `plot_synth_results.py`, `synth_transactions.csv`, `synth_results.png`, `seed_vs_config.png` · Commits: 436cc0d, ce3bcd9, 4280fef_
 
 ## 1. Context and question
@@ -144,6 +144,58 @@ harness applies the same postprocessing to every generator and the adversarial
 classifier derives `is_big` from the amount on both sides (previously CTGAN's
 sampled flag was compared against the baseline's derived flag).
 
+### 3.7 Robustness benchmark: 3 datasets × 5 seeds × 7 methods (rev. 9)
+
+Design: 3 independent 4000-row datasets (seeds 42/43/44), one stratified 80/20 split each
+(train 3200 / test 800), 5 method seeds (7/13/21/42/99), 7 methods = 150 runs. All methods
+share the same dataset × split cells and identical postprocessing; raw and postprocessed
+business-rule violations are recorded separately. SDV 2.2.1 samples with a model-level RNG
+seeded per run (its default is a fixed seed 73251); sample checksums show 5/5 unique samples
+per dataset. Publication verification: 150/150 expected cells, 0 unresolved failures,
+0 duplicate checksums, 0 postprocessing violations, paired comparisons on all 15 cells;
+results in `scripts/benchmark_results.json`, summary `scripts/benchmark_summary.md`.
+
+| Method | Runs | KS median [Q1–Q3] | Gate pass | Web drift median | Exact vs train | Raw violations (median) |
+|---|---|---|---|---|---|---|
+| empirical_quantile | 15 | 0.0475 [0.0400–0.0644] | 40% | +11.7% | 37.0% | 0 |
+| strict_gaussian_copula | 15 | 0.0375 [0.0300–0.0444] | 0% | +32.5% | 38.4% | 0 |
+| parametric_lognormal | 15 | 0.0413 [0.0338–0.0507] | 40% | +2.9% | 16.9% | 0 |
+| sdv_gaussian_copula | 15 | 0.1338 [0.1281–0.1381] | 0% | +27.5% | 12.8% | 188 |
+| stratified_bootstrap | 15 | 0.0450 [0.0419–0.0519] | 40% | +1.6% | 100% | 0 |
+| true_law_sample | 15 | 0.0338 [0.0312–0.0426] | 67% | +0.4% | 16.3% | 0 |
+| ctgan:base-300 | 15 | 0.1813 [0.1719–0.2025] | 0% | +45.2% | 11.5% | 122 |
+| ctgan:log | 15 | 0.2037 [0.1438–0.2400] | 0% | +168.0% | 13.4% | 132 |
+| ctgan:log+bs200 | 15 | 0.1663 [0.1531–0.2006] | 0% | +101.2% | 13.6% | 127 |
+| ctgan:log+bs200+pac5 | 15 | 0.1500 [0.1350–0.1638] | 0% | +74.7% | 14.0% | 105 |
+
+Paired differences vs empirical_quantile on identical dataset × seed cells (median):
+strict Gaussian copula KS −0.0150 (cluster CI −0.0200…+0.0050), parametric lognormal
+−0.0087 (−0.0162…−0.0062), stratified bootstrap −0.0075 (−0.0175…+0.0187), true-law −0.0175
+(−0.0275…−0.0050), SDV +0.0862, CTGAN +0.1025…+0.1562. Max-abs-drift differences:
+parametric n −0.03, bootstrap −0.001, true law −0.034, SDV +3.10, CTGAN +0.38…+1.50.
+
+Reading:
+
+- **CTGAN fails every gate** (0/15 for each config): KS 0.150–0.204, web drift +45…+168%,
+  and 105–132 raw rule violations per sample before postprocessing (postprocessing clears
+  them, but the generated rows were invalid).
+- **True-law samples pass only 67%**: the 800-row KS gate is stricter than sampling noise
+  (KS 0.034 for the true law), so gate-pass rates must be compared against this baseline.
+- **Fitted lognormal vs empirical quantile:** parametric lognormal edges fidelity slightly
+  (KS 0.0413 vs 0.0475; paired −0.0087, exploratory CI) and reduces exact value copying
+  from 37.0% to 16.9%, essentially the true-law copying level (16.3%). This is the main
+  answer to the review question: yes, it outperforms the empirical quantile sampler while
+  reducing exact matches, but the margin is modest; it is not distinguishable from the
+  true-law baseline on fidelity and its 40% gate pass equals the empirical sampler's.
+- **Strict Gaussian copula** passes KS but fails drift (+32.5% web); **SDV GaussianCopula**
+  is the weakest statistical baseline here (KS 0.134, 0% gate, 188 raw rule violations);
+  **stratified bootstrap** passes 40% of gates but copies 100% of amounts.
+- **Separate axes:** fidelity (KS/drift), rule compliance (raw vs postprocessed violations)
+  and value copying (exact match) rank methods differently — report them separately.
+- **Limits:** 3 dataset clusters → cluster-bootstrap CIs are exploratory (27 ordered draws,
+  10 multiplicity patterns); paired differences are descriptive, not superiority claims.
+  Prefer more independent datasets over more seeds.
+
 ## 4. Analysis
 
 1. **Marginal fit.** CTGAN missed KS<0.05 in **9/9 runs** at N=4000 (best 0.136, seed 7). Not catastrophic for exploration, disqualifying for anything gated. The copula gets marginals from the empirical quantile transform, so its in-sample KS is small — but 0.018 is not zero: with 4000 real vs 4000 synthetic rows, the KS noise floor itself is ≈0.030 (rev. 5).
@@ -192,6 +244,7 @@ Environment lessons recorded: system pip (py3.14, `--target`) timed out 3× on C
 
 | Rev | Date | Change |
 |---|---|---|
+| 9 | 2027-01-01 | Robustness benchmark published: 150 runs (3 independent datasets 42/43/44 × 5 seeds 7/13/21/42/99 × 7 methods), 150/150 verified cells, 0 failures, 0 duplicate sample checksums, 0 postprocessing violations. SDV 2.2.1 now seeds its model RNG per run (default fixed 73251); results file fingerprint schema v2 with migration provenance; publication verification (config-derived expected cells, finite metrics, required fields) added. Results: CTGAN grid 0% gate (KS 0.150–0.204); true-law 67% gate; empirical quantile 40% gate with 37.0% exact matches; parametric lognormal 40% gate with 16.9% exact matches (paired KS vs empirical −0.0087, exploratory CI −0.0162…−0.0062); SDV Gaussian copula 0% gate, 188 raw violations; stratified bootstrap 100% exact copies. CIs exploratory (3 dataset clusters). |
 | 8 | 2027-01-01 | Seventh review pass: runlog.record_run takes an exclusive flock on <file>.lock and replaces experiment_runs.json atomically (temp + fsync + os.replace), so parallel multi-seed writers cannot lose rows and an interrupted write cannot corrupt the file; ctgan_synth_tuned seeds NumPy and Torch for every configuration and records log_transform in the config; audit casts is_big through .where(valid, -1) so ±inf cannot raise; report §4 holdout wording and README reproduce order fixed. Unit tests: 12 (adds concurrency and inf-flag cases). |
 | 7 | 2027-01-01 | Sixth review pass: exact-match reported at equal monetary precision — raw 0.0% (0 rows, float precision), postprocessed 14.825% (593 rows, rounded to kopecks), independent baseline 21.0% (19.3–21.9%); §3.6 corrected (rev. 6 repeated the raw 0% for the postprocessed sample). Remaining hardcoded thresholds replaced by gates.py imports (ctgan_synth_tuned, ctgan_vs_copula, copula_strict, holdout_check, plot_synth_results, demo NN quantile). Business-rule audit rejects non-finite amounts, zero amounts below MIN_AMOUNT=0.01, and is_big values other than 0/1. Smoke assertions use IS DISTINCT FROM so NULL cannot pass silently. Example SQL queries group by party_id, keep currency, use two-sided validity and a relative 30-day window. scripts/runlog.py persists each run's metrics with config, seed and sample checksum; demo/tuned/vs_copula/strict record automatically and the plot warns on checksum mismatch. Article AUC synced to 0.63/0.65 (copula 0.50–0.53). Unit tests: 9. |
 | 6 | 2027-01-01 | Fifth review pass: FSL-DM SQL views fixed — v_party_360 fan-out (party 1: events 10→5, transaction total 54,100→12,050 debit / 15,000 credit), debit/credit kept per currency as jsonb maps, role validity checked on both bounds against current_date, v_daily_transactions grouped by currency; smoke test uses numeric variables and asserts the corrected totals. Business-rule audit of the committed CTGAN sample: 75 negative amounts (1.88%), 666 is_big mismatches (16.65%), 736 rows with any violation (18.4%); postprocessing (clip amount ≥ 0.01, derive is_big) clears all violations but the gate still fails (KS 0.2095). Gates centralised in scripts/gates.py (demo now 20%, not 25%); privacy proxy uses <= and reports exact matches (0.0% vs 21.0% baseline); holdout JSON regenerated next to the script (gate pass rates: empirical copula 2/5, parametric 0/1, CTGAN 0/3, true-law 1/3; CTGAN AUC 0.63/0.65 vs 0.68/0.64 with the asymmetric is_big feature); plots read scripts/experiment_runs.json — baseline-500ep app drift corrected from −2.7% (plot) / −8% (rev. 5) to −6.1% (measured); audit_synth_rules.py added. |

@@ -33,7 +33,11 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
 | `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
 | `scripts/runlog.py` | Persists each run's metrics, config, seed and sample checksum into `experiment_runs.json` |
-| `tests/test_gates.py` | Unit tests for gates, business rules and runlog (12 tests) |
+| `tests/` | Unit tests for gates, rules, runlog, SDV seeding and benchmark verification (30 tests) |
+| `scripts/run_benchmark.py` | Robustness benchmark: 7 methods x 3 datasets x 5 seeds = 150 runs, fingerprint-guarded resume, failure log |
+| `scripts/finalize_benchmark.py` | Migrates results fingerprint, recomputes summary, runs the publication verification gate |
+| `scripts/benchmark_summary.md`, `scripts/benchmark_summary.json` | 150-run results: median/IQR, gate-pass rates, paired differences, verification block |
+| `scripts/benchmark_results.json` | Per-run benchmark results (150 complete cells, identical cells across methods) |
 | `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
 
 ## Reproduce
@@ -62,6 +66,43 @@ the raw sample has 75 negative amounts and 666 rows with `is_big` inconsistent
 with the amount (review 2027-01-01). The holdout harness applies the same
 postprocessing to every generator, and the adversarial classifier derives
 `is_big` from the amount for both sides.
+
+## Robustness benchmark (150 runs)
+
+`scripts/run_benchmark.py` runs 7 methods on 3 independent 4000-row datasets
+(seeds 42/43/44, one stratified 80/20 split each) with 5 method seeds
+(7/13/21/42/99): CTGAN grid (4 configs), empirical quantile, strict Gaussian
+copula, parametric lognormal, SDV `GaussianCopulaSynthesizer` (2.2.1, model RNG
+set per seed — SDV otherwise uses a fixed seed 73251), stratified bootstrap and
+independent true-law samples. All runs share the same train/test cells; each
+generator gets the same postprocessing; raw and postprocessed rule violations
+are recorded separately. SDV runs are reproducible per seed (checksums checked
+for duplicates).
+
+Verification (finalizer exit 0): 150/150 complete cells, 0 unresolved failures,
+0 duplicate sample checksums, 0 postprocessing violations, paired comparisons on
+all 15 cells per row. Summary: `scripts/benchmark_summary.md`.
+
+Headline results (median over 15 cells):
+
+- **CTGAN grid**: 0% gate pass for all four configs; KS 0.150–0.204, web drift
+  +45…+168%, raw rule violations 105–132 rows per sample before postprocessing.
+- **Empirical quantile**: KS 0.0475, gate 40%, but 37.0% exact amount matches
+  with train (value copying stays).
+- **Parametric lognormal**: KS 0.0413, gate 40%, 16.9% exact matches — paired KS
+  difference vs empirical quantile −0.0087 (exploratory cluster CI
+  −0.0162…−0.0062) and lower value copying, close to the true-law baseline
+  (16.3%). `parametric_lognormal` edges the empirical quantile on fidelity and
+  clearly beats it on copying; the margin is modest and the CI is exploratory.
+- **Strict Gaussian copula**: KS 0.0375 but web drift +32.5% → 0% gate; 38.4%
+  exact matches. **SDV Gaussian copula**: KS 0.1338, 0% gate, 188 raw rule
+  violations per sample. **Stratified bootstrap**: 40% gate but 100% exact
+  copies. **True-law samples**: 67% gate — even the true law fails the gate
+  in 1/3 of 800-row samples, so gate rates must be read against that baseline.
+
+Limitations: only 3 dataset clusters — the cluster-bootstrap CIs (27 ordered
+draws / 10 multiplicity patterns) are exploratory; no statistical-superiority
+claims. For a stronger design add independent datasets before adding seeds.
 
 Every script seeds both NumPy and PyTorch before any CTGAN fit (CPU, `torch.manual_seed`), so runs are deterministic given the logged seeds; the report marks which numbers came from which run.
 
