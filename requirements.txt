@@ -1,0 +1,6 @@
+ctgan==0.13.0
+torch==2.16.0+cpu
+pandas==2.3.3
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2

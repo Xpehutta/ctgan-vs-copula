@@ -1,0 +1,145 @@
+# Synthetic Tabular Data: CTGAN vs Gaussian Copula — Experiment Report
+
+_Date: 2026-12-19 · **rev. 5** — fourth review pass: noise floor for 4000×4000, drift SE, seed-rank instability, wording fixes (change log §8) · Workspace: ml-production-learning · Author: ML-Mentor (with requests from Nikolay)_
+_Artifacts: `docs/examples/ctgan_synth_demo.py`, `ctgan_synth_tuned.py`, `ctgan_vs_copula.py`, `plot_synth_results.py`, `synth_transactions.csv`, `synth_results.png`, `seed_vs_config.png` · Commits: 436cc0d, ce3bcd9, 4280fef_
+
+## 1. Context and question
+
+A forwarded tutorial post (Telegram channel @neuro_ready, 2026-12-19) presented CTGAN synthetic-data generation as a ready-to-use recipe: train `CTGAN` on a **10-row** toy table, sample 10 rows, done. My review of the post claimed:
+
+1. The API code is correct but the demo size is pedagogically dishonest — CTGAN is a GAN and cannot learn a distribution from 10 rows;
+2. Quality must be **measured**, not assumed;
+3. For small tables, a statistical synthesizer (Gaussian copula) likely dominates a GAN.
+
+This report tests all three claims empirically. The practical motivation: generating ПДн-free test fixtures for the bank DWH (152-ФЗ constraint), where "plausible-looking data" is a safety-critical claim, not a demo.
+
+## 2. Experimental design
+
+### 2.1 Data
+
+A synthetic "ground truth" mimicking payment transactions, N = 4000 (generated with fixed seed; 100% synthetic, no real data involved):
+
+- `channel` — categorical, imbalanced: web 55%, app 30%, pos 15%
+- `amount` — log-normal with **channel-dependent location** (the hidden correlation CTGAN must learn): pos ≈ ₽400 base, web ≈ ₽60, app ≈ ₽25, σ_log = 0.9
+- `is_big` — derived binary (amount > 200)
+
+### 2.2 Acceptance gate (declared before the runs)
+
+| Metric | Threshold | Meaning |
+|---|---|---|
+| KS distance (amount, real vs synth) | **< 0.05** | marginal distribution match |
+| mean-cheque drift per channel | **\|·\| < 20%** | cross-column correlation preserved |
+| TV distance (channel, is_big) | reported, no gate | category mix |
+| NN-distance privacy proxy | reported with caveat | 1-D distance is degenerate; see §5.4 |
+
+### 2.3 Methods compared
+
+**CTGAN** (ctgan 0.13.0, CPU torch 2.16): grid of 4 configurations (log-transform of amount, batch_size 500→200, pac 10→5) + **seed-replicate experiment**: best config × 3 seeds {7, 13, 21}, 300 epochs each, ~65 s/run.
+
+**Copula-grade baseline** (hand-rolled, ~0.1 s, no training): rank → normal scores → draw normal scores → quantile-transform back; channel sampled from the empirical P(channel | decile of amount-z) (10 bins). Rev. 3: the script also built a 3-dim correlation matrix with web/app indicators and passed it to the multivariate normal, but the channel ended up coming from the bins, so those two MVN dimensions were unused; the final generator is an inverse-transform sampler with an empirical marginal and a binned conditional, not a full Gaussian copula. Same outputs, same numbers.
+
+### 2.4 Execution environment
+
+Host friendbox, Python 3.12 venv (`~/opt/ctgan-venv`) built with `uv` (system pip on py3.14 timed out 3× — see lessons §6.5). Everything deterministic given logged seeds.
+
+## 3. Results
+
+### 3.1 Round 1 — hyperparameter tuning, 1 seed each (all fail)
+
+| Config | KS | TV(chan) | app drift | pos drift | web drift | Gate |
+|---|---|---|---|---|---|---|
+| baseline-demo 150ep | 0.207 | 0.155 | −3% | +25% | +91% | fail |
+| baseline-demo 500ep | 0.210 | 0.149 | −8% | +16% | +110% | fail |
+| base-300 | 0.206 | 0.206 | +31% | +31% | +62% | fail |
+| log-transform | 0.198 | 0.210 | −14% | +112% | +112% | fail |
+| log + bs200 | 0.180 | 0.173 | +5% | +17% | +76% | fail |
+| log + bs200 + pac5 | 0.199 | 0.150 | +11% | +82% | +142% | fail |
+
+### 3.2 Round 2 — same best config (log+bs200), three seeds
+
+| Seed | KS | app drift | pos drift | web drift | Gate |
+|---|---|---|---|---|---|
+| 7 | 0.136 | +14% | −22% | +145% | fail |
+| 13 | 0.184 | +48% | +9% | +222% | fail |
+| 21 | 0.187 | −1% | +39% | +228% | fail |
+
+### 3.3 Copula baseline
+
+| Method | Time | KS | TV(chan) | app | pos | web | Gate |
+|---|---|---|---|---|---|---|---|
+| Gaussian copula | **0.1 s** | **0.018** | 0.007 | +1% | −11% | +11% | **PASS** |
+
+### 3.4 Figures
+
+`synth_results.png` — (A) amount distributions log-count: CTGAN density visibly inflated in the low-value region and thin in the tail; (B) mean cheque per channel, log scale: copula bars track real, CTGAN overshoots web; (C) KS bar chart, 9 red CTGAN runs clustered 0.136–0.210, copula alone below the 0.05 gate line.
+
+`seed_vs_config.png` — boxplots of KS and web-drift: **spread across seeds of one config ≥ spread across four different configs.** The tuning ranking from round 1 was largely noise.
+
+### 3.5 Holdout 80/20 and adversarial AUC (rev. 4)
+
+Split 3200 train / 800 test (stratify=channel, random_state=42). Generators are built on train; fidelity is measured against test; exact-match is measured against train (memorization) and test; reference = independent true-law samples (3 seeds).
+
+| Generator | KS vs test | TV | web | app | pos | exact vs train | exact vs test |
+|---|---|---|---|---|---|---|---|
+| true-law sample (3 seeds) | 0.025–0.051 | 0.011–0.040 | −11…−2% | −19…−9% | +1…+30% | 15–18% | 3.6–5.4% |
+| empirical copula (5 seeds) | 0.028–0.071 | 0.011–0.025 | −9…+3% | −22…−7% | −1…+17% | 35–43% | 3.8–5.9% |
+| parametric marginals (own per-channel lognormal; 1 seed; SDV not run) | 0.063 | 0.011 | −14.6% | −20.9% | +44.0% | 17.9% | 4.5% |
+| CTGAN log+bs200, seeds 7/13/21 | 0.106–0.243 | 0.144–0.194 | +45…+225% | −14…+62% | −4…+161% | 11–15% | 3.1–5.5% |
+
+- **KS gate 0.05 is below the 5% critical value for 800×800 (~0.068).** Even true-law samples sometimes exceed it; holdout gates need a larger test set or an n-adjusted threshold.
+- **Value-copy is memorization of train rows:** 35–43% vs 15–18% for an independent sample; against test rows all generators sit at 3–6% (cent-grid density). Parametric marginals bring exact-vs-train to 17.9%, i.e. to the baseline.
+- **CTGAN fails on holdout for every seed** (KS 0.106–0.243); its excess is distributional, not memorization.
+- **Adversarial AUC** (5-fold; features log-amount, is_big, channel one-hot; HistGB/logreg): empirical copula 0.51/0.52, parametric 0.53/0.50, CTGAN seed 7 0.68/0.64. Independent confirmation: copula is indistinguishable on these features, CTGAN is not.
+- Parametric marginals did not improve fidelity on holdout (KS 0.063; pos drift +44%, but test pos n=122 and true-sample drift reaches +30%): need ≥5 seeds; SDV `GaussianCopulaSynthesizer` still not run.
+- Artifacts: `docs/examples/holdout_check.py`, `docs/examples/holdout_results.json`.
+
+## 4. Analysis
+
+1. **Marginal fit.** CTGAN missed KS<0.05 in **9/9 runs** at N=4000 (best 0.136, seed 7). Not catastrophic for exploration, disqualifying for anything gated. The copula gets marginals from the empirical quantile transform, so its in-sample KS is small — but 0.018 is not zero: with 4000 real vs 4000 synthetic rows, the KS noise floor itself is ≈0.030 (rev. 5).
+2. **Correlation structure.** The web-cheque inflation (+62%…+228%) is the GAN's dominant failure mode here: it over-samples the middle of the amount range and misassigns channel conditional probabilities. The copula preserved the pos>web>app ordering and kept two of three channels inside ±11%.
+3. **Hyperparameter effects indistinguishable from seed noise (rev. 3).** Config spread already includes seed noise (n=1 per config), so the honest claim is not "seed variance exceeds config variance" but "tuning effects cannot be distinguished from seed noise", and only directionally with n=3. Picking the best config from n=1 also suffers regression to the mean: the round-1 "best" (log+bs200, KS 0.180) scored 0.136–0.187 across seeds. The web-drift spreads are nearly equal (80 pp across 4 configs vs 83 pp across 3 seeds); KS spread is 0.026 (4 configs) / 0.030 (all 6) vs 0.051 (seeds). The tutorial's single-run demo format is structurally incapable of proving anything.
+4. **Privacy — measured, not hand-waved (rev. 2).** Two findings:
+   - The NN-distance fidelity proxy was inconclusive at 1 numeric + categorical schema (real-to-real nearest distance is also ~0).
+   - **Exact-match rate is high, and the mechanism is cent-rounding, not literal array lookup (rev. 3).** `np.quantile` interpolates linearly by default (it does not return array elements as such). Of the **42.5%** exact matches: 9.8 pp come from draws falling between equal neighbouring order statistics (3572 unique values among 4000 amounts; multiplicity up to 6), and 32.7 pp from linear interpolation between two distinct neighbours that, rounded to kopecks, snaps to one of them (16.6 pp left, 16.2 pp right; median neighbour gap 0.04–0.05 ₽). An independent draw from the same lognormal law, rounded to kopecks, matches a real amount **20.5%** of the time (19.3–21.7%, 20 repeats; per-channel parametric fit 20.6%). So the empirical quantile adds ~22 pp over a ~20% rounding baseline. **A parametric marginal does not drive matches to zero** — the gate must compare the exact-match share against that baseline (plus a margin), especially for identifying columns; sums without a linking key are not personal data.
+5. **First-moment gate is thin (rev. 2).** Mean-cheque-per-channel catches scale errors but not shape or rank errors; a rank-correlation (Spearman) or conditional-quantile drift check would catch failures mean-drift misses. Also there is **no holdout** — fidelity was measured against the same 4000 rows used to fit; that measures generator fidelity but *cannot detect memorization/overfitting*.
+6. **Where CTGAN would win.** These results do not generalize: the tested schema is 3 features with a known channel→amount lognormal structure — near-ideal copula territory by construction. At 50k+ rows, many columns, nonlinear dependencies, CTGAN's conditional training exists for exactly that regime. **Scope label for every downstream citation: “small schema, synthetic ground truth” — not a general CTGAN verdict.** The comparison is also asymmetric: the copula baseline had one seed, no holdout, and a binned conditional tailored to this schema; CTGAN got tutorial-level effort.
+7. **The original 10-row snippet, run (rev. 3).** `CTGAN(epochs=50)` on the post's 10-row table does not crash. Across 5 seeds × 10 samples: negative amounts in 3/5 seeds (2, 7, 1; worst −73.55 ₽), pos count between 2 and 6 out of 10 (true mix 3/3/4), and zero exact matches with the ten source amounts. Claim 1 confirmed directly: at N=10 it memorizes nothing and produces invalid rows. Script: `docs/examples/ctgan_10rows_demo.py`.
+
+## 5. Conclusions and recommendations
+
+1. **For DWH test fixtures (our use case): use copula-grade synthesis.** Passes the fidelity gate, ~0.1 s, no training infra; stable across seeds (6 runs incl. main: KS 0.009–0.018, web drift +7…+13% in-sample; on the 800-row holdout KS 0.028–0.071, four of five seeds below the 0.068 critical value). Prefer SDV's `GaussianCopulaSynthesizer` with *parametric* marginals over this hand-rolled empirical version to remove the empirical-quantile part of the exact-match excess (~22 pp over the ~20% cent-rounding baseline, §4.4); re-measure the share against a baseline, not against zero. Caveats: one main run plus five seed checks; holdout was added in rev. 4 (800 rows — noisy: KS critical ≈0.068, drift SE ≈10% on ~120 pos rows); the binned conditional was tailored to this schema, so the comparison with CTGAN is asymmetric.
+2. **Never ship a synthesizer without a quality gate.** The four metrics here (KS, TV, conditional-mean drift, NN-distance) form a minimum panel; thresholds must be declared pre-run, as in any SDD spec — this experiment was itself a one-day spec→measure→report loop.
+3. **Seed-replicate (n≥3) before believing any tuning story.** One run per config is noise theater. (The n=3 seed comparison here shows the noise issue **directionally**; it is too small to quantify actual variance — the boxplots in `seed_vs_config.png` are illustrative, not estimates.)
+4. **Tutorial hygiene** (applying to the original post): a working code snippet ≠ a working method; the honest demo unit for synthetic data is *config + metric panel + pass/fail*, not *install command + head -n 3*.
+5. **Gate the generator on privacy, not only fidelity** (rev. 2): add max-exact-match-share (value copy) and, for real-adjacent data, a holdout-based memorization check to the panel in §2.2.
+
+## 6. Reproduction & lessons
+
+```bash
+# env (once): uv venv py3.12 + torch-cpu + ctgan + matplotlib  → ~/opt/ctgan-venv
+/home/openclaw/opt/ctgan-venv/bin/python docs/examples/ctgan_synth_demo.py
+SKIP_CTGAN=1 /home/openclaw/opt/ctgan-venv/bin/python docs/examples/ctgan_vs_copula.py
+/home/openclaw/opt/ctgan-venv/bin/python docs/examples/plot_synth_results.py
+```
+
+Environment lessons recorded: system pip (py3.14, `--target`) timed out 3× on CPU torch; `uv` + Python 3.12 venv resolved everything in ~20 min. API drift confirmed live: `fit(discrete_columns=…)` is the real kwarg (the tutorial-era `categorical_columns` does not exist in 0.13; `generator_steps` removed; `multivariate_normal(..., size=)` must come from `rng`, not `scipy.stats`). Check signatures with `inspect` before running forwarded snippets.
+
+## 7. Sources
+
+- Forwarded post: @neuro_ready "Генерация синтетических табличных данных через CTGAN", 2026-12-19 (the claim under test)
+- Xu et al., *Modeling Tabular Data using Conditional GAN* (CTGAN paper), NeurIPS 2019, arXiv:1907.00503 — method reference
+- ctgan 0.13.0 docs/API (sdv-dev/CTGAN, MIT) — installed and signature-verified locally
+- Our docs: `dwh-market-scan-2026-12.md` (governance-as-code theme), `sdd-dwh.md` (spec-gate discipline applied here as the acceptance panel)
+
+## 8. Change log
+
+| Rev | Date | Change |
+|---|---|---|
+| 1 | 2026-12-19 | Original experiment report. |
+| 5 | 2026-12-19 | Noise floor: 0.018 in-sample copula KS vs ≈0.030 sampling noise for 4000×4000; five-seed range restated as 0.009–0.018 across six runs; holdout wording softened (four of five seeds below 0.068, one at 0.071); decomposition rounded to 16.55/16.15 pp = 32.7; drift SE ≈10% on holdout; seed-rank instability added (seed 7 best in-sample, worst on holdout); baseline depends on n_train (20.5% at 4000 vs 15–18% at 3200); code snippet shows the z→bins usage; log-transform compared to base-300; run time fixed at batch 200. |
+| 4 | 2026-12-19 | Holdout 80/20 (3200/800): empirical copula KS 0.028–0.071 on test (KS noise floor; 5% critical ≈0.068 for 800×800), exact-vs-train 35–43% vs 15–18% true-sample baseline; CTGAN seeds 7/13/21 fail (KS 0.106–0.243, web drift +45…+225%). Adversarial AUC (HistGB/logreg): copula 0.51/0.52, parametric 0.53/0.50, CTGAN 0.68/0.64. Parametric-marginal variant (per-channel lognormal, own implementation; SDV not run) removes value-copy excess (17.9%) but fidelity KS 0.063, pos drift +44% (n_pos=122, noisy). |
+| 3 | 2026-12-19 | Second review of the Habr draft (Nikolay), corrections accepted: exact-match mechanism fixed (linear interpolation + cent rounding; 9.8 pp ties, 32.7 pp snapping; independent baseline 20.5%; per-channel parametric fit 20.6%) and “parametric marginals drive matches to zero” removed; copula described as inverse-transform sampler + binned conditional (unused MVN channel dimensions acknowledged); seed wording changed to “effects indistinguishable from seed noise”, config spread corrected (0.026 four / 0.030 six); copula 5-seed check added (KS 0.009–0.016); 10-row tutorial test added (5 seeds, negative amounts 3/5); claim-1 testing scope clarified; API claim softened; log-frequency wording fixed. |
+| 2 | 2026-12-19 | Independent review (Mr. Slave) with four caveats, all accepted and folded in: (1) copula value-copying — quantified at 42.5% exact-match rate, promoted from hint to §4.4 finding, drives new recommendation §5.5 and parametric-marginals preference; (2) scope narrowed to “small schema” with explicit no-generalization label; (3) §4.5: first-moment-only gate limitation + no-holdout disclosure; (4) seed comparison relabeled directional/illustrative. Reviewer's agreement items (gate-before-runs, 9/9 CTGAN failure, seed≥config spread, existing privacy/scope caveats) unchanged. Review closed — rev. 2 approved. |
+
+> **Note for the next measurement (updated in rev. 3):** 42.5% is the exact-match rate of *this empirical* copula only. A parametric-marginal generator will not drive it to zero: with amounts rounded to kopecks, an independent draw already matches ~20.5% of real amounts. Re-measure against that baseline (and on a holdout), not against zero; the empirical-quantile excess here is ~22 pp.
+
