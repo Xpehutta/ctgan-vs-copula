@@ -54,7 +54,7 @@ def _write_atomic(path, data):
 
 
 def record_run(name, metrics, *, method=None, seed=None, config=None,
-               sample_path=None, sample_sha256=None, source=None, path=None):
+               sample_path=None, sample_sha256=None, source=None, extra=None, path=None):
     """Upsert one run into experiment_runs.json and return the entry.
 
     metrics needs ks and drift ({channel: relative_drift}); tv_chan and gate_pass
@@ -79,6 +79,8 @@ def record_run(name, metrics, *, method=None, seed=None, config=None,
         entry["sample_sha256"] = sha256_file(sample_path)
     elif sample_sha256:
         entry["sample_sha256"] = sample_sha256
+    if extra:
+        entry.update(extra)  # benchmark-specific metrics (exact_vs_train, rule_violations, ...)
     entry["source"] = source or "runlog.record_run"
     entry["recorded_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
