@@ -10,6 +10,13 @@ and compose stack.
 > conceptual description (party-centric, 3NF, one fact in one place). It is a
 > teaching/demo model, not a copy of the licensed one.
 
+## Reporting database
+
+For a persistent database with 1,000 retail customers, 50 employers, linked
+transfers and 12 months of account balances, use the
+[analytics setup](preprod/README.md). It runs separately from the small demo
+and the standalone CSV example below.
+
 ## Contents
 
 | Path | What it is |

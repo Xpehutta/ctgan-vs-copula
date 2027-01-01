@@ -1,0 +1,34 @@
+name: fsldm-analytics
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: payments_preprod
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      TZ: UTC
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ../sql/01_schema.sql:/work/sql/01_schema.sql:ro
+      - ../synthetic/copy_synthetic.sql:/work/synthetic/copy_synthetic.sql:ro
+      - ../synthetic/validate_synthetic.sql:/work/synthetic/validate_synthetic.sql:ro
+      - ./load.sql:/work/preprod/load.sql:ro
+      - ./reporting.sql:/work/preprod/reporting.sql:ro
+      - ./validate.sql:/work/preprod/validate.sql:ro
+      - ./.local/data:/work/preprod/data:ro
+    secrets: [admin, reader]
+    working_dir: /work/preprod
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d payments_preprod"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:
+secrets:
+  admin:
+    file: ./.local/admin
+  reader:
+    file: ./.local/reader

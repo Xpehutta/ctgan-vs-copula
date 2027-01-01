@@ -189,6 +189,36 @@ The original training scripts can replace tracked samples and update `experiment
 
 ## PostgreSQL demo
 
+For **analytics and reporting**, start with the [persistent pre-production database](fsldm/preprod/README.md).
+It links 1,000 retail customers to 50 employers and 60,000 events, with monthly
+balances, payroll and peer transfers. The [example SQL](fsldm/preprod/examples.sql)
+traces each payment from a customer statement to the portfolio totals.
+
+For a fresh Ubuntu server, follow the [implementation checklist](fsldm/preprod/IMPLEMENTATION.md).
+Download the [interactive checklist](docs/deployment/payments-implementation.html)
+or [full Linux manual](docs/deployment/payments-linux-manual.html) using GitHub’s
+**Download raw file** button and open the HTML locally. The interactive checklist
+includes the deployment archive and checksum.
+
+<details>
+<summary>Build the deployment archive from this checkout</summary>
+
+Run these commands at the repository root on Linux or macOS. Git packages the
+committed source files only. Local credentials, CSVs and backups stay on the host.
+
+```bash
+git archive --format=tar.gz --prefix=payments-kit/ -o payments-preprod-linux.tar.gz HEAD \
+  fsldm/preprod fsldm/sql/01_schema.sql fsldm/synthetic/generate_synthetic.py \
+  fsldm/synthetic/copy_synthetic.sql fsldm/synthetic/validate_synthetic.sql
+if command -v sha256sum >/dev/null; then
+  sha256sum payments-preprod-linux.tar.gz > payments-preprod-linux.tar.gz.sha256
+else
+  shasum -a 256 payments-preprod-linux.tar.gz > payments-preprod-linux.tar.gz.sha256
+fi
+```
+
+</details>
+
 The [FSL-DM example](fsldm/README.md) extends the payment data into 12 linked tables for parties, accounts, products, campaigns and events. Its generator uses the known source parameters. The default [generation report](fsldm/synthetic/generation_report.json) covers **60,000 events**, including 55,200 transactions.
 
 [Entity relationship diagram](fsldm/er_diagram.png) · [Schema](fsldm/sql/01_schema.sql) · [Example queries](fsldm/sql/03_queries.sql) · [CSV generator](fsldm/synthetic/generate_synthetic.py)
