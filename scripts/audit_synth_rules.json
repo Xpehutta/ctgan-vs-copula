@@ -1,0 +1,53 @@
+{
+  "csv": "scripts/synth_transactions.csv",
+  "thresholds": {
+    "KS_MAX": 0.05,
+    "DRIFT_MAX": 0.2,
+    "BIG_THRESHOLD": 200.0,
+    "MIN_AMOUNT": 0.01
+  },
+  "raw_violations": {
+    "rows": 4000,
+    "negative_amount": 75,
+    "negative_amount_pct": 1.88,
+    "is_big_mismatch": 666,
+    "is_big_mismatch_pct": 16.65,
+    "small_flagged_big": 374,
+    "big_flagged_small": 292,
+    "any_rule_violation": 736
+  },
+  "raw_metrics": {
+    "ks": 0.2095,
+    "drift": {
+      "web": 1.1034,
+      "app": -0.061,
+      "pos": 0.1623
+    },
+    "gate_pass": false
+  },
+  "postprocessed_violations": {
+    "rows": 4000,
+    "negative_amount": 0,
+    "negative_amount_pct": 0.0,
+    "is_big_mismatch": 0,
+    "is_big_mismatch_pct": 0.0,
+    "small_flagged_big": 0,
+    "big_flagged_small": 0,
+    "any_rule_violation": 0
+  },
+  "postprocessed_metrics": {
+    "ks": 0.2095,
+    "drift": {
+      "web": 1.1044,
+      "app": -0.0534,
+      "pos": 0.1623
+    },
+    "gate_pass": false
+  },
+  "exact_match_vs_real": 0.0,
+  "exact_match_independent_baseline": {
+    "mean": 0.2099,
+    "min": 0.193,
+    "max": 0.219
+  }
+}

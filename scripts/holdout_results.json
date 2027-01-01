@@ -3,9 +3,14 @@
     "n_train": 3200,
     "n_test": 800
   },
+  "postprocessing": "amount clipped to >= 0.01 and is_big re-derived as amount > 200 for every generator",
+  "gates": {
+    "KS_MAX": 0.05,
+    "DRIFT_MAX": 0.2
+  },
   "runs": [
     {
-      "tag": "copula_empirical_s0",
+      "tag": "emp_quantile_binned_s0",
       "ks": 0.0513,
       "tv": 0.0113,
       "drift": {
@@ -13,11 +18,22 @@
         "app": -0.116,
         "pos": -0.009
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.4313,
       "exact_vs_test": 0.0375
     },
     {
-      "tag": "copula_empirical_s1",
+      "tag": "emp_quantile_binned_s1",
       "ks": 0.0713,
       "tv": 0.0125,
       "drift": {
@@ -25,11 +41,22 @@
         "app": -0.215,
         "pos": 0.039
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.3912,
       "exact_vs_test": 0.0488
     },
     {
-      "tag": "copula_empirical_s2",
+      "tag": "emp_quantile_binned_s2",
       "ks": 0.0675,
       "tv": 0.025,
       "drift": {
@@ -37,11 +64,22 @@
         "app": -0.186,
         "pos": 0.169
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.3837,
       "exact_vs_test": 0.0563
     },
     {
-      "tag": "copula_empirical_s3",
+      "tag": "emp_quantile_binned_s3",
       "ks": 0.0275,
       "tv": 0.0138,
       "drift": {
@@ -49,11 +87,22 @@
         "app": -0.074,
         "pos": 0.119
       },
+      "gate_pass": true,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.35,
       "exact_vs_test": 0.0587
     },
     {
-      "tag": "copula_empirical_s4",
+      "tag": "emp_quantile_binned_s4",
       "ks": 0.04,
       "tv": 0.0163,
       "drift": {
@@ -61,17 +110,39 @@
         "app": -0.122,
         "pos": 0.071
       },
+      "gate_pass": true,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.3762,
       "exact_vs_test": 0.0525
     },
     {
-      "tag": "copula_parametric_marginals",
+      "tag": "emp_quantile_parametric",
       "ks": 0.0625,
       "tv": 0.0113,
       "drift": {
         "web": -0.146,
         "app": -0.209,
         "pos": 0.44
+      },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
       },
       "exact_vs_train": 0.1787,
       "exact_vs_test": 0.045
@@ -85,6 +156,17 @@
         "app": -0.09,
         "pos": 0.117
       },
+      "gate_pass": true,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.1525,
       "exact_vs_test": 0.0413
     },
@@ -96,6 +178,17 @@
         "web": -0.092,
         "app": -0.126,
         "pos": 0.298
+      },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
       },
       "exact_vs_train": 0.1713,
       "exact_vs_test": 0.0362
@@ -109,6 +202,17 @@
         "app": -0.185,
         "pos": 0.006
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.1787,
       "exact_vs_test": 0.0537
     },
@@ -120,6 +224,17 @@
         "web": 2.246,
         "app": 0.248,
         "pos": 1.607
+      },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
       },
       "exact_vs_train": 0.1125,
       "exact_vs_test": 0.0312
@@ -133,6 +248,17 @@
         "app": -0.143,
         "pos": -0.043
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.15,
       "exact_vs_test": 0.055
     },
@@ -145,22 +271,33 @@
         "app": 0.619,
         "pos": 0.485
       },
+      "gate_pass": false,
+      "rule_violations": {
+        "rows": 800,
+        "negative_amount": 0,
+        "negative_amount_pct": 0.0,
+        "is_big_mismatch": 0,
+        "is_big_mismatch_pct": 0.0,
+        "small_flagged_big": 0,
+        "big_flagged_small": 0,
+        "any_rule_violation": 0
+      },
       "exact_vs_train": 0.1313,
       "exact_vs_test": 0.0375
     }
   ],
   "adv_auc": {
-    "copula_empirical": {
-      "histgb": 0.511,
-      "logreg": 0.522
-    },
-    "copula_parametric": {
+    "emp_quantile_parametric": {
       "histgb": 0.527,
       "logreg": 0.501
     },
+    "emp_quantile_binned": {
+      "histgb": 0.511,
+      "logreg": 0.522
+    },
     "ctgan_s7": {
-      "histgb": 0.683,
-      "logreg": 0.644
+      "histgb": 0.631,
+      "logreg": 0.65
     }
   }
 }

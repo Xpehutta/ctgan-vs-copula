@@ -206,24 +206,65 @@ JOIN fsl.product p ON p.product_id = a.product_id
 JOIN fsl.arrangement_party ap ON ap.arrangement_id = a.arrangement_id
 JOIN fsl.party pr ON pr.party_id = ap.party_id;
 
+-- Roll-up per party. Arrangement roles and events are aggregated in separate
+-- CTEs before joining: joining both detail sets to party in one query would
+-- multiply event rows by the number of arrangements (fan-out).
+-- Roles are counted on the reporting date (current_date); totals are kept per
+-- currency, never summed across currencies.
 CREATE VIEW fsl.v_party_360 AS
+WITH active_roles AS (
+    SELECT ap.party_id, ap.arrangement_id
+    FROM fsl.arrangement_party ap
+    WHERE ap.valid_from <= current_date
+      AND (ap.valid_to IS NULL OR ap.valid_to >= current_date)
+),
+arr AS (
+    SELECT party_id, count(DISTINCT arrangement_id) AS arrangement_count
+    FROM active_roles
+    GROUP BY party_id
+),
+ev AS (
+    SELECT party_id,
+           count(*) AS event_count,
+           count(*) FILTER (WHERE event_type = 'TRANSACTION') AS transaction_count
+    FROM fsl.event
+    WHERE party_id IS NOT NULL
+    GROUP BY party_id
+),
+tx AS (
+    SELECT party_id, currency,
+           coalesce(sum(amount) FILTER (WHERE direction = 'D'), 0) AS debit,
+           coalesce(sum(amount) FILTER (WHERE direction = 'C'), 0) AS credit
+    FROM fsl.event
+    WHERE event_type = 'TRANSACTION' AND party_id IS NOT NULL
+    GROUP BY party_id, currency
+),
+tx_by_ccy AS (
+    SELECT party_id,
+           jsonb_object_agg(currency, debit)  AS debit_by_currency,
+           jsonb_object_agg(currency, credit) AS credit_by_currency
+    FROM tx
+    GROUP BY party_id
+)
 SELECT pr.party_id, pr.party_type, pr.display_name,
-       count(DISTINCT a.arrangement_id) AS arrangement_count,
-       count(e.event_id)                AS event_count,
-       coalesce(sum(e.amount) FILTER (WHERE e.event_type = 'TRANSACTION'), 0) AS transaction_amount
+       coalesce(arr.arrangement_count, 0) AS arrangement_count,
+       coalesce(ev.event_count, 0)        AS event_count,
+       coalesce(ev.transaction_count, 0)  AS transaction_count,
+       coalesce(tx_by_ccy.debit_by_currency, '{}'::jsonb)  AS debit_by_currency,
+       coalesce(tx_by_ccy.credit_by_currency, '{}'::jsonb) AS credit_by_currency
 FROM fsl.party pr
-LEFT JOIN fsl.arrangement_party ap ON ap.party_id = pr.party_id AND ap.valid_to IS NULL
-LEFT JOIN fsl.arrangement a        ON a.arrangement_id = ap.arrangement_id
-LEFT JOIN fsl.event e              ON e.party_id = pr.party_id
-GROUP BY pr.party_id, pr.party_type, pr.display_name;
+LEFT JOIN arr       ON arr.party_id = pr.party_id
+LEFT JOIN ev        ON ev.party_id = pr.party_id
+LEFT JOIN tx_by_ccy ON tx_by_ccy.party_id = pr.party_id;
 
 CREATE VIEW fsl.v_daily_transactions AS
 SELECT date_trunc('day', e.event_ts)::date AS event_date,
        c.channel_code,
+       e.currency,
        e.direction,
-       count(*)          AS transaction_count,
-       sum(e.amount)     AS transaction_amount
+       count(*)      AS transaction_count,
+       sum(e.amount) AS transaction_amount
 FROM fsl.event e
 LEFT JOIN fsl.channel c ON c.channel_id = e.channel_id
 WHERE e.event_type = 'TRANSACTION'
-GROUP BY 1, 2, 3;
+GROUP BY 1, 2, 3, 4;

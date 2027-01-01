@@ -28,7 +28,10 @@ copula **copies values**: 42.5% of synthetic amounts exactly match a training va
 | `scripts/holdout_check.py` | 80/20 holdout + adversarial AUC check |
 | `scripts/plot_synth_results.py`, `scripts/plot_habr_figs.py` | Figure generation |
 | `scripts/synth_transactions.csv` | The saved 4,000-row CTGAN sample (baseline, 500 epochs) |
-| `scripts/holdout_results.json` | Holdout results |
+| `scripts/holdout_results.json` | Holdout results (regenerated rev. 6: consistent postprocessing, derived `is_big`) |
+| `scripts/audit_synth_rules.py` | Business-rule audit of the saved synthetic sample: raw vs postprocessed |
+| `scripts/gates.py` | Single source of truth for the acceptance gates and business rules |
+| `scripts/experiment_runs.json` | Structured run metrics read by the plotting script |
 | `fsldm/` | FSL-DM core data model implemented in PostgreSQL, run with Docker Compose (`fsldm/README.md`) |
 
 ## Reproduce
@@ -45,7 +48,15 @@ python scripts/holdout_check.py
 python scripts/plot_synth_results.py
 python scripts/plot_habr_figs.py
 python scripts/copula_strict.py   # textbook Gaussian copula -> KS 0.023 but web drift +28% (fail)
+python scripts/audit_synth_rules.py  # business-rule audit of synth_transactions.csv (raw vs postprocessed)
 ```
+
+The demo reports the CTGAN sample **before and after** the declared
+postprocessing (amount clipped to >= 0.01, `is_big` re-derived as `amount > 200`):
+the raw sample has 75 negative amounts and 666 rows with `is_big` inconsistent
+with the amount (review 2027-01-01). The holdout harness applies the same
+postprocessing to every generator, and the adversarial classifier derives
+`is_big` from the amount for both sides.
 
 Every script seeds both NumPy and PyTorch before any CTGAN fit (CPU, `torch.manual_seed`), so runs are deterministic given the logged seeds; the report marks which numbers came from which run.
 

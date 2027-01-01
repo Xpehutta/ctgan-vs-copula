@@ -7,18 +7,28 @@
   1. маргиналы: KS-статистика по amount, TV-расстояние по channel;
   2. корреляции: доля pos-транзакций и средний чек по каналам real vs synth;
   3. приватность-прокси: среднее расстояние до ближайшей реальной записи (NN-distance)
-     и % синтетических строк, лежащих closer-to-реальной, чем к-соседняя реальная.
+     и % синтетических строк, лежащих не дальше 5%-квантиля real→real;
+  4. бизнес-правила (ревью 01.01.2027): отрицательные суммы, is_big != (amount > 200).
 
-Использование: PYTHONPATH=/home/openclaw/opt/ctgan-pkgs python3 docs/examples/ctgan_synth_demo.py
-Результат: stdout-отчёт + docs/examples/synth_transactions.csv
+Ревью 01.01.2027: CTGAN сэмплирует is_big как отдельную категорию, поэтому до
+постобработки он не согласован с amount; часть сумм отрицательна. Скрипт печатает
+нарушения и метрики ДО и ПОСЛЕ объявленной постобработки (amount >= 0.01,
+is_big := amount > 200) и сохраняет оба CSV.
+
+Пороги берутся из gates.py (KS < 0.05, |drift| < 20% по каждому каналу).
+
+Использование: PYTHONPATH=/home/openclaw/opt/ctgan-pkgs python3 scripts/ctgan_synth_demo.py
+Результат: stdout-отчёт + scripts/synth_transactions.csv (raw)
+           + scripts/synth_transactions_postprocessed.csv
 """
-import io
 import os
-import sys
 import time
 
 import numpy as np
 import pandas as pd
+
+from audit_synth_rules import postprocess, violations
+from gates import DRIFT_MAX, KS_MAX, passes_gates
 
 np.random.seed(42)
 
@@ -45,7 +55,7 @@ synth = model.sample(N)
 print(f"[train] CTGAN: {N} строк × эпох=500, {time.time()-t0:.0f}s (CPU)")
 
 # ---------- 3. Метрики ----------
-from scipy.stats import ks_2samp, gaussian_kde
+from scipy.stats import ks_2samp
 
 def tv_distance(a, b):
     """Total variation между двумя категориальными распределениями."""
@@ -53,21 +63,40 @@ def tv_distance(a, b):
     idx = va.index.union(vb.index)
     return float(0.5 * (va.reindex(idx, fill_value=0) - vb.reindex(idx, fill_value=0)).abs().sum())
 
-ks = ks_2samp(df["amount"], synth["amount"]).statistic
-tv = tv_distance(df["channel"], synth["channel"])
-tv_big = tv_distance(df["is_big"], synth["is_big"])
+
+def gate_metrics(real, syn, tag):
+    """KS по amount, TV по channel, дрейф среднего чека по каналам (порог из gates.py)."""
+    ks = float(ks_2samp(real["amount"], syn["amount"]).statistic)
+    tv_ch = tv_distance(real["channel"], syn["channel"])
+    tv_big = tv_distance(real["is_big"], syn["is_big"])
+    drifts = {}
+    for c in ("web", "app", "pos"):
+        mr = real.loc[real["channel"] == c, "amount"].mean()
+        ms = syn.loc[syn["channel"] == c, "amount"].mean()
+        drifts[c] = float(ms / mr - 1) if pd.notna(ms) else float("nan")
+    ok = passes_gates(ks, drifts)
+    print(f"[{tag}] KS={ks:.3f} (gate {KS_MAX}) TV_chan={tv_ch:.3f} TV_is_big={tv_big:.3f} | " +
+          " ".join(f"{c} {d:+.1%}" for c, d in drifts.items()) +
+          f" | drift gate ±{DRIFT_MAX:.0%} | {'PASS' if ok else 'fail'}")
+    return {"ks": round(ks, 4), "tv_chan": round(tv_ch, 4), "tv_is_big": round(tv_big, 4),
+            "drift": {k: round(v, 3) for k, v in drifts.items()}, "gate_pass": ok}
+
 
 def corr_report(d, tag):
     g = d.groupby("channel")["amount"].agg(["mean", "count"])
     print(f"[{tag}] средний чек по каналам: " +
           ", ".join(f"{ch}: {r['mean']:.0f} (n={int(r['count'])})" for ch, r in g.iterrows()))
-corr_report(df, "real "); corr_report(synth, "synth")
 
-# корреляция выжила? сравним pos-средний: real vs synth
-pos_real = df[df.channel == "pos"]["amount"].mean()
-pos_synth = synth[synth.channel == "pos"]["amount"].mean()
-drift = abs(pos_synth - pos_real) / pos_real
-print(f"[corr ] pos-чек drift: {drift:+.1%} ({'ХОРОШО' if drift < 0.25 else 'плохо'})")
+print("\n--- бизнес-правила (ревью 01.01.2027) ---")
+print("[rules] raw CTGAN sample:", violations(synth))
+synth_fixed = postprocess(synth)
+print("[rules] after postprocess (amount >= 0.01, is_big := amount > 200):", violations(synth_fixed))
+
+print("\n--- качество: raw vs postprocessed ---")
+raw_metrics = gate_metrics(df, synth, "raw ")
+fixed_metrics = gate_metrics(df, synth_fixed, "post")
+corr_report(df, "real ")
+corr_report(synth, "synth")
 
 # ---------- 4. Приватность: distance-to-closest-real ----------
 def nn_distance_report(real, syn, cols=("amount",), scale=None):
@@ -81,15 +110,34 @@ def nn_distance_report(real, syn, cols=("amount",), scale=None):
     dr = np.linalg.norm(A[:, None, :] - A[None, :, :], axis=2)
     np.fill_diagonal(dr, np.inf)
     nn_r = dr.min(axis=1)
-    leak = float((nn < np.quantile(nn_r, 0.05)).mean())
+    # <= — иначе точные копии при нулевом квантиле (дубли сумм) не считались (ревью 01.01.2027)
+    leak = float((nn <= np.quantile(nn_r, 0.05)).mean())
+    exact = float(np.isin(syn["amount"], real["amount"]).mean())
     print(f"[priv ] synth→real NN-dist: медиана {np.median(nn):.2f} (масштаб σ реальных); "
-          f"real→real: {np.median(nn_r):.2f}; доля подозрительно близких: {leak:.1%}")
+          f"real→real: {np.median(nn_r):.2f}; доля не дальше 5%-квантиля real→real: {leak:.1%}")
+    print(f"[priv ] точные совпадения amount с реальными: {exact:.1%}")
+    return {"nn_leak": leak, "exact_match": exact}
 
-nn_distance_report(df, synth, ("amount",))
+
+# независимая выборка из того же закона — база для доли точных совпадений
+_rng = np.random.default_rng(123)
+_ch_i = _rng.choice(["web", "app", "pos"], N, p=p_chan)
+_base_i = np.where(_ch_i == "pos", 400.0, np.where(_ch_i == "app", 25.0, 60.0))
+_amt_i = np.round(_rng.lognormal(np.log(_base_i), 0.9), 2)
+print(f"[priv ] база: независимая выборка из того же закона совпадает с реальной по amount "
+      f"в {np.isin(_amt_i, df['amount'].to_numpy()).mean():.1%} строк")
+
+priv = nn_distance_report(df, synth, ("amount",))
 
 print("\n=== ИТОГ ===")
-print(f"маргинал amount KS = {ks:.3f} (0 = идентично; <0.05 хорошо для N={N})")
-print(f"маргинал channel TV = {tv:.3f}, is_big TV = {tv_big:.3f}")
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "synth_transactions.csv")
+print(f"raw:         KS={raw_metrics['ks']:.3f}  gate={'PASS' if raw_metrics['gate_pass'] else 'fail'}")
+print(f"postprocess: KS={fixed_metrics['ks']:.3f}  gate={'PASS' if fixed_metrics['gate_pass'] else 'fail'}")
+print(f"маргинал amount KS = {raw_metrics['ks']:.3f} (0 = идентично; <{KS_MAX} хорошо для N={N})")
+print(f"маргинал channel TV = {raw_metrics['tv_chan']:.3f}, is_big TV = {raw_metrics['tv_is_big']:.3f}")
+here = os.path.dirname(os.path.abspath(__file__))
+out = os.path.join(here, "synth_transactions.csv")
 synth.to_csv(out, index=False)
+out_fixed = os.path.join(here, "synth_transactions_postprocessed.csv")
+synth_fixed.to_csv(out_fixed, index=False)
 print(f"synth saved: {out}")
+print(f"postprocessed saved: {out_fixed}")

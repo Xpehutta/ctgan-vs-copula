@@ -11,6 +11,7 @@ value-copy меряется против train (меморизация) и пр�
 базовая линия — независимая выборка из истинного процесса, округлённая до копеек.
 """
 import json
+import os
 import time
 
 import numpy as np
@@ -21,6 +22,11 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold, train_test_split
+
+from audit_synth_rules import postprocess, violations
+from gates import BIG_THRESHOLD, passes_gates
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 RNG = 42
 N = 4000
@@ -63,6 +69,8 @@ def evaluate(syn, test, train, tag):
         ks=round(ks, 4),
         tv=round(tvc, 4),
         drift={k: round(v, 3) for k, v in drifts.items()},
+        gate_pass=passes_gates(ks, drifts),
+        rule_violations=violations(syn),
         exact_vs_train=round(float(np.isin(syn["amount"].values, train["amount"].values).mean()), 4),
         exact_vs_test=round(float(np.isin(syn["amount"].values, test["amount"].values).mean()), 4),
     )
@@ -106,6 +114,10 @@ def ctgan_sample(train, n, seed):
     m.fit(tr, ["channel", "is_big"])
     s = m.sample(n)
     s["amount"] = np.expm1(s["amount"]).clip(lower=0).round(2)
+    # identical postprocessing for every generator: derive is_big from amount
+    # (review 2027-01-01: the adversarial classifier used CTGAN's sampled is_big
+    # against a derived one, an asymmetry that could move the AUC)
+    s = postprocess(s)
     print(f"  ctgan seed={seed}: {time.time()-t0:.0f}s", flush=True)
     return s
 
@@ -114,7 +126,8 @@ def adv_auc(real, synth, tag):
     def feat(df):
         X = pd.DataFrame({
             "log_amount": np.log1p(df["amount"].to_numpy()),
-            "is_big": df["is_big"].to_numpy(),
+            # derived for both sides, never the generator's own flag
+            "is_big": (df["amount"].to_numpy() > BIG_THRESHOLD).astype(float),
         })
         for c in ("web", "app", "pos"):
             X["ch_" + c] = (df["channel"].to_numpy() == c).astype(float)
@@ -140,7 +153,12 @@ def main():
     train = train.reset_index(drop=True); test = test.reset_index(drop=True)
     print("split:", len(train), len(test), test["channel"].value_counts(normalize=True).round(3).to_dict(), flush=True)
 
-    results = {"split": {"n_train": len(train), "n_test": len(test)}, "runs": []}
+    results = {
+        "split": {"n_train": len(train), "n_test": len(test)},
+        "postprocessing": "amount clipped to >= 0.01 and is_big re-derived as amount > 200 for every generator",
+        "gates": {"KS_MAX": 0.05, "DRIFT_MAX": 0.20},
+        "runs": [],
+    }
 
     for seed in range(5):
         s = emp_quantile_sample(train, len(test), seed)
@@ -166,9 +184,10 @@ def main():
         if seed == 7:
             results["adv_auc"]["ctgan_s7"] = adv_auc(test, s, "ctgan_s7")
 
-    with open("holdout_results.json", "w", encoding="utf-8") as f:
+    out_path = os.path.join(HERE, "holdout_results.json")
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
-    print("saved holdout_results.json", flush=True)
+    print("saved", out_path, flush=True)
 
 
 if __name__ == "__main__":

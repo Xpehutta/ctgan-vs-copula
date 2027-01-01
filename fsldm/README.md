@@ -100,20 +100,23 @@ Design rules embodied in the DDL:
 ## Views
 
 - `fsl.v_arrangement_party` — arrangements with product name and holder roles.
-- `fsl.v_party_360` — per-party: arrangement count, event count, transaction total.
-- `fsl.v_daily_transactions` — daily txn count/amount by channel and direction.
+- `fsl.v_party_360` — per-party roll-up built without fan-out: arrangement count on the reporting date, event/transaction counts, and debit/credit totals **per currency** (jsonb maps).
+- `fsl.v_daily_transactions` — daily txn count/amount by channel, direction and currency.
 
 ## What the smoke test verifies
 
 - 12 base tables and 3 views exist in schema `fsl`.
 - Seed row counts: 5 parties, 6 arrangements, 10 events.
-- Joint owners of `40817810000000000006` hold exactly 100% (60 + 40).
+- `v_party_360` returns one row per party; Ivan Petrov (2 arrangements, 5 events, 4 transactions) shows debit 12,050.00 / credit 15,000.00 RUB — not the 54,100 doubled total from a fan-out join.
+- Sum of per-party debits equals the raw transaction sum (98,350.00 RUB) — no double counting.
+- Party with no events shows zero counts and empty currency maps.
+- Joint owners of `40817810000000000006` hold exactly 100% (60 + 40), asserted as `numeric` so fractional shares cannot round away.
 - A `TRANSACTION` event without `amount` is rejected by a CHECK constraint.
 
 Expected last line:
 
 ```
-NOTICE:  FSL-DM smoke test PASSED: 12 tables, 3 views, 5 parties, 6 arrangements, 10 events
+NOTICE:  FSL-DM smoke test PASSED: 12 tables, 3 views, 5 parties, 6 arrangements, 10 events, debit total 98350.00
 ```
 
 ## Without Docker

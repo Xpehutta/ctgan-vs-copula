@@ -1,0 +1,149 @@
+{
+  "schema": "ctgan-vs-copula/experiment_runs/v1",
+  "note": "Single source of the numbers behind synth_results.png / seed_vs_config.png. Review 2027-01-01: plots used a hard-coded dict that disagreed with the report (baseline-500ep app drift was -2.7% in the plot, -8% in the report, -6.1% measured from the committed CSV). Baseline row is now computed from scripts/synth_transactions.csv via scripts/audit_synth_rules.py; tuning-grid rows are transcribed from report rev.5 run logs. Drift values are relative (0.91 = +91%).",
+  "gates": {
+    "ks_max": 0.05,
+    "drift_max": 0.2
+  },
+  "runs": [
+    {
+      "name": "baseline-150ep",
+      "method": "ctgan",
+      "epochs": 150,
+      "seed": 42,
+      "ks": 0.207,
+      "tv_chan": 0.155,
+      "drift": {
+        "app": -0.03,
+        "pos": 0.25,
+        "web": 0.91
+      },
+      "source": "report rev.5 §3.1 run log"
+    },
+    {
+      "name": "baseline-500ep",
+      "method": "ctgan",
+      "epochs": 500,
+      "seed": 42,
+      "ks": 0.2095,
+      "tv_chan": 0.1495,
+      "drift": {
+        "app": -0.061,
+        "pos": 0.162,
+        "web": 1.103
+      },
+      "source": "computed from scripts/synth_transactions.csv (scripts/audit_synth_rules.py, raw sample)"
+    },
+    {
+      "name": "base-300",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 42,
+      "ks": 0.206,
+      "tv_chan": 0.206,
+      "drift": {
+        "app": 0.31,
+        "pos": 0.31,
+        "web": 0.62
+      },
+      "source": "report rev.5 §3.1 run log"
+    },
+    {
+      "name": "log",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 42,
+      "ks": 0.198,
+      "tv_chan": 0.21,
+      "drift": {
+        "app": -0.14,
+        "pos": 1.12,
+        "web": 1.12
+      },
+      "source": "report rev.5 §3.1 run log"
+    },
+    {
+      "name": "log+bs200",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 42,
+      "ks": 0.18,
+      "tv_chan": 0.173,
+      "drift": {
+        "app": 0.05,
+        "pos": 0.17,
+        "web": 0.76
+      },
+      "source": "report rev.5 §3.1 run log"
+    },
+    {
+      "name": "log+bs200+pac5",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 42,
+      "ks": 0.199,
+      "tv_chan": 0.15,
+      "drift": {
+        "app": 0.11,
+        "pos": 0.82,
+        "web": 1.42
+      },
+      "source": "report rev.5 §3.1 run log"
+    },
+    {
+      "name": "ctgan s=7",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 7,
+      "ks": 0.136,
+      "tv_chan": null,
+      "drift": {
+        "app": 0.14,
+        "pos": -0.22,
+        "web": 1.45
+      },
+      "source": "report rev.5 §3.2 run log"
+    },
+    {
+      "name": "ctgan s=13",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 13,
+      "ks": 0.184,
+      "tv_chan": null,
+      "drift": {
+        "app": 0.48,
+        "pos": 0.09,
+        "web": 2.22
+      },
+      "source": "report rev.5 §3.2 run log"
+    },
+    {
+      "name": "ctgan s=21",
+      "method": "ctgan",
+      "epochs": 300,
+      "seed": 21,
+      "ks": 0.187,
+      "tv_chan": null,
+      "drift": {
+        "app": -0.01,
+        "pos": 0.39,
+        "web": 2.28
+      },
+      "source": "report rev.5 §3.2 run log"
+    },
+    {
+      "name": "copula",
+      "method": "empirical_quantile_binned",
+      "seed": 0,
+      "ks": 0.018,
+      "tv_chan": 0.007,
+      "drift": {
+        "app": 0.01,
+        "pos": -0.11,
+        "web": 0.11
+      },
+      "source": "report rev.5 §3.3 run log"
+    }
+  ]
+}
