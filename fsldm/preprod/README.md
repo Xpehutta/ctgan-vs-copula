@@ -6,7 +6,9 @@ January through December 2026 in UTC. All data is simulated.
 
 ## Install on another server
 
-Start with the [Linux installation guide](LINUX.md). It covers transferring the
+For a new Ubuntu 24.04 server, follow the [seven-step implementation checklist](IMPLEMENTATION.md) to reproduce the Docker deployment.
+
+For the alternative installation paths, see the [Linux installation guide](LINUX.md). It covers transferring the
 kit, installing dependencies, deploying with [Docker](DOCKER.md) or
 [native PostgreSQL](POSTGRESQL.md), and checking the resulting balances.
 The commands below assume the Docker deployment.
